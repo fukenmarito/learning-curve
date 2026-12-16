@@ -1,36 +1,80 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# The Learning Curve
 
-## Getting Started
+People draw what learning something actually felt like. Everyone's drawings blend into one shared curve per topic. Search "surfing", see the typical path from first day to years in, drag along the line to read real stories, then draw your own.
 
-First, run the development server:
+Built with Next.js (App Router, TypeScript), Tailwind, D3, Framer Motion and Supabase. Deploys to Vercel.
+
+## Run it locally
 
 ```bash
+npm install
+cp .env.example .env.local   # already done if you're reading this in the project
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Local mode.** With the Supabase variables left empty, the app runs against a JSON file at `data/local.json` (created on first run with the six starter topics). Sign-in accepts any email with no verification. This is enough to use the site yourself and show friends on your machine. Delete `data/local.json` to start over.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Sample data (local development only).** `npm run seed` adds synthetic curves behind an `is_seed` flag, labelled "includes sample data" on topic pages. `npm run seed:purge` removes them. Never seed production.
 
-## Learn More
+Other scripts: `npm run build`, `npm run lint`, `npm run typecheck`.
 
-To learn more about Next.js, take a look at the following resources:
+## Environment variables
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Names only; values go in `.env.local` locally and in Vercel's project settings in production.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Name | What it is |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL. Leave empty for local mode. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon (public) key. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key. Server only, never exposed to the browser. |
+| `NEXT_PUBLIC_SITE_URL` | Public URL of the site, e.g. `https://learning-curve.vercel.app`. Used in share images and auth redirects. |
+| `NEXT_PUBLIC_INSTAGRAM_URL` | The project's Instagram profile. Placeholder until the account exists. |
+| `NEXT_PUBLIC_DONATE_URL` | "Buy me a coffee" link in the footer and About page. |
+| `ADMIN_EMAILS` | Comma-separated emails allowed into `/admin`. |
 
-## Deploy on Vercel
+## Supabase setup
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. Create a project at supabase.com. Copy the project URL, anon key and service role key from Project Settings → API into the three variables above.
+2. Open the SQL editor and run `supabase/migrations/0001_init.sql`. It creates the tables, triggers (like counts, report auto-hide at 3), Row Level Security policies and the six starter topics.
+3. **Auth → URL configuration.** Set Site URL to your site URL and add these redirect URLs:
+   - `http://localhost:3000/auth/callback`
+   - `https://<your-domain>/auth/callback`
+4. **Email magic links** work out of the box with Supabase's built-in email provider (rate-limited; fine for an MVP). For volume, add a custom SMTP provider under Auth → SMTP settings.
+5. **Google sign-in.**
+   - In Google Cloud Console, create an OAuth 2.0 Client ID (Web application). Add `https://<your-project-ref>.supabase.co/auth/v1/callback` as an authorised redirect URI.
+   - In Supabase, Auth → Providers → Google: enable it and paste the client ID and secret.
+6. Restart `npm run dev`. The app detects the Supabase variables and switches from local mode to Supabase automatically.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Deleting an account goes through the Supabase admin API and cascades to the person's profile, curves, stories and likes.
+
+## Deploy to Vercel
+
+1. Push the project to a Git repository.
+2. In Vercel, import the repository (framework preset: Next.js, no build settings to change).
+3. Add every environment variable from the table above in Project → Settings → Environment Variables. Set `NEXT_PUBLIC_SITE_URL` to the `*.vercel.app` URL Vercel gives you.
+4. Deploy. Add the deployed `/auth/callback` URL to Supabase's redirect list (step 3 above).
+5. Do not run `npm run seed` against production. Real curves come from you and your friends first.
+
+Notes on production: rate limiting is in-memory per server instance (good enough for an MVP; swap in Upstash or Vercel KV when traffic grows). Crowd curves are cached per instance for 60 seconds and invalidated on each new contribution.
+
+## How it's put together
+
+- `src/lib/aggregate.ts` turns contributions into the crowd curve: every curve is resampled onto a fixed log-spaced day grid, and each grid point gets the median (the typical path) and the 25th–75th percentile band (where most people are), only where at least 5 people have data.
+- `src/lib/time.ts` holds the stretched time scale (d3 symlog) and the plain-words time formatting.
+- `src/components/DrawCanvas.tsx` is the "You Draw It" mechanic: pointer X sets how far the line reaches, Y sets the level, sampled onto ~32 columns, lightly smoothed, drawn as a monotone cubic spline.
+- `src/components/CurveChart.tsx` renders crowd layers, bands, individuals, scrubbing and story markers.
+- `src/lib/db/` is the data layer: `local.ts` (JSON file) and `supabase.ts` share one interface, picked at startup by `index.ts`.
+- `src/app/api/share/[id]` and `src/app/api/og/[slug]` render the Strava-style share image and the Open Graph images with `next/og`.
+- `src/app/admin` is the moderation page (hide, restore, delete, merge duplicate topics).
+
+## What to build next
+
+1. Edit a curve after submitting (owners can currently delete and redraw).
+2. A proper moderation queue with reasons and moderator roles beyond `ADMIN_EMAILS`.
+3. Email verification or a magic-link nudge for anonymous contributions, so emails collected through the funnel are real.
+4. Mobile polish for the drawing canvas (bigger touch targets, landscape hint).
+5. Topic aliases editable from the admin page, plus a "did you mean" on topic creation.
+6. Self-host the fonts used in share images (currently fetched from Google Fonts at render time).
+7. Server-side rate limiting backed by a store that survives across instances.
