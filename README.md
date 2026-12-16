@@ -16,7 +16,7 @@ Open http://localhost:3000.
 
 **Local mode.** With the Supabase variables left empty, the app runs against a JSON file at `data/local.json` (created on first run with the six starter topics). Sign-in accepts any email with no verification. This is enough to use the site yourself and show friends on your machine. Delete `data/local.json` to start over.
 
-**Sample data (local development only).** `npm run seed` adds synthetic curves behind an `is_seed` flag, labelled "includes sample data" on topic pages. `npm run seed:purge` removes them. Never seed production.
+**Sample data (local development only).** `npm run seed` builds a sandbox exhibition: synthetic curves per topic, twelve invented people with profiles, stories pinned to the wall and the low point, replies and likes. Curves carry an `is_seed` flag and pages say "includes sample data"; people have ids prefixed `seed-`. `npm run seed:purge` removes all of it. Never seed production.
 
 Other scripts: `npm run build`, `npm run lint`, `npm run typecheck`.
 
@@ -33,6 +33,13 @@ Names only; values go in `.env.local` locally and in Vercel's project settings i
 | `NEXT_PUBLIC_INSTAGRAM_URL` | The project's Instagram profile. Placeholder until the account exists. |
 | `NEXT_PUBLIC_DONATE_URL` | "Buy me a coffee" link in the footer and About page. |
 | `ADMIN_EMAILS` | Comma-separated emails allowed into `/admin`. |
+| `BLOB_READ_WRITE_TOKEN` | Optional. With no Supabase, the data lives in a private Vercel Blob instead of a local file. Vercel sets it when a Blob store is connected to the project. |
+
+## Three places the data can live
+
+1. **Local file** (default): `data/local.json`. For your machine.
+2. **Vercel Blob** (deployed, before Supabase): set `BLOB_READ_WRITE_TOKEN` and the same JSON document lives in a private blob. Fine for sharing with friends; one document, re-read every few seconds, written back on every change.
+3. **Supabase** (real launch): set the three Supabase variables and everything moves to Postgres with Row Level Security, magic links and Google sign-in.
 
 ## Supabase setup
 
@@ -65,9 +72,15 @@ Notes on production: rate limiting is in-memory per server instance (good enough
 - `src/lib/time.ts` holds the stretched time scale (d3 symlog) and the plain-words time formatting.
 - `src/components/DrawCanvas.tsx` is the "You Draw It" mechanic: pointer X sets how far the line reaches, Y sets the level, sampled onto ~32 columns, lightly smoothed, drawn as a monotone cubic spline.
 - `src/components/CurveChart.tsx` renders crowd layers, bands, individuals, scrubbing and story markers.
-- `src/lib/db/` is the data layer: `local.ts` (JSON file) and `supabase.ts` share one interface, picked at startup by `index.ts`.
+- `src/lib/db/` is the data layer: `local.ts` (JSON file), `blob.ts` (same logic, stored in Vercel Blob) and `supabase.ts` share one interface, picked at startup by `index.ts`.
+- `src/components/Galaxy3D.tsx` is the front door: a three.js point cloud of paint dots in three spiral arms; each feeling is a region of space, and scrolling moves the camera along a path through them.
+- `src/lib/hooks.ts` finds the wall, the low point and the click in a crowd curve, and writes the teasers, rabbit holes, draw captions and reveal stats from them.
 - `src/app/api/share/[id]` and `src/app/api/og/[slug]` render the Strava-style share image and the Open Graph images with `next/og`.
 - `src/app/admin` is the moderation page (hide, restore, delete, merge duplicate topics).
+
+## Your own domain
+
+Once mariocardona.com exists, the simplest home is a subdomain (for example `learning.mariocardona.com`): add it to the Vercel project under Domains and point a CNAME at `cname.vercel-dns.com`. A path like `mariocardona.com/learning-curve` is possible too but needs the main site to proxy to this project.
 
 ## What to build next
 
