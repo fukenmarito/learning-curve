@@ -7,11 +7,12 @@ import { curvePaths } from "@/lib/og/paths";
 
 export const runtime = "nodejs";
 
-const SITE = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/^https?:\/\//, "");
+import { hostLabel, originOf } from "@/lib/site";
 const LABEL = { fontFamily: "Label", letterSpacing: 2.5, textTransform: "uppercase" as const, opacity: 0.6 };
 
 export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
+  const SITE = hostLabel(originOf(req));
   const sp = new URL(req.url).searchParams;
   const db = await getDB();
   const topic = await db.getTopic(slug);

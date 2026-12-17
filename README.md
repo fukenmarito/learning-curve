@@ -29,7 +29,7 @@ Names only; values go in `.env.local` locally and in Vercel's project settings i
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL. Leave empty for local mode. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon (public) key. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key. Server only, never exposed to the browser. |
-| `NEXT_PUBLIC_SITE_URL` | Public URL of the site, e.g. `https://learning-curve.vercel.app`. Used in share images and auth redirects. |
+| `NEXT_PUBLIC_SITE_URL` | Fallback public URL for local scripts. On a deployment the site reads its own host from each request, so custom domains need no change here. |
 | `NEXT_PUBLIC_INSTAGRAM_URL` | The project's Instagram profile. Placeholder until the account exists. |
 | `NEXT_PUBLIC_DONATE_URL` | "Buy me a coffee" link in the footer and About page. |
 | `ADMIN_EMAILS` | Comma-separated emails allowed into `/admin`. |
@@ -81,7 +81,7 @@ Notes on production: rate limiting is in-memory per server instance (good enough
 
 ## Your own domain
 
-Once mariocardona.com exists, the simplest home is a subdomain (for example `learning.mariocardona.com`): add it to the Vercel project under Domains and point a CNAME at `cname.vercel-dns.com`. A path like `mariocardona.com/learning-curve` is possible too but needs the main site to proxy to this project.
+The site lives at `learning.mariocardona.com` (mariocardona.com is managed by Vercel, so the subdomain was a one-click add under the project's Domains). A path like `mariocardona.com/learning-curve` is possible too but needs the main site to proxy to this project.
 
 ## What to build next
 

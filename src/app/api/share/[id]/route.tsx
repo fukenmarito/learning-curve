@@ -8,7 +8,7 @@ import { SKILL_WORDS } from "@/lib/words";
 
 export const runtime = "nodejs";
 
-const SITE = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/^https?:\/\//, "");
+import { hostLabel, originOf } from "@/lib/site";
 const LABEL = { fontFamily: "Label", letterSpacing: 3, textTransform: "uppercase" as const, opacity: 0.6 };
 
 function durationLabel(days: number) {
@@ -20,6 +20,7 @@ function durationLabel(days: number) {
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const SITE = hostLabel(originOf(req));
   const fmt = new URL(req.url).searchParams.get("format");
   const format: "story" | "square" | "sticker" = fmt === "square" ? "square" : fmt === "sticker" ? "sticker" : "story";
   const db = await getDB();
