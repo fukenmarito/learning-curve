@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { crowdCurve, sparkline } from "../aggregate";
 import { teaser } from "../hooks";
 import { STARTER_TOPICS } from "../starter";
@@ -21,10 +21,16 @@ export interface Store {
   save(): void;
 }
 
+/** Starter topics get stable ids, so two fresh server instances agree before the first write. */
+function starterId(slug: string) {
+  const h = createHash("sha1").update(`topic:${slug}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 export function emptyData(): Data {
   return {
     topics: STARTER_TOPICS.map((t) => ({
-      id: randomUUID(),
+      id: starterId(t.slug),
       slug: t.slug,
       name: t.name,
       description: t.description,

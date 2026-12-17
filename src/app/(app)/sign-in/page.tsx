@@ -8,8 +8,12 @@ import { SUPABASE_ENABLED } from "@/lib/supabase/env";
 export const metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
 
+/** The no-verification sign-in is for your own machine. On a deployed site it stays off until Supabase is set. */
+const DEV_SIGNIN_ALLOWED = process.env.VERCEL_ENV !== "production" || process.env.ALLOW_DEV_SIGNIN === "1";
+
 async function devSignIn(formData: FormData) {
   "use server";
+  if (!DEV_SIGNIN_ALLOWED) redirect("/sign-in");
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const next = String(formData.get("next") ?? "/welcome");
   if (!/.+@.+\..+/.test(email)) redirect(`/sign-in?err=1&next=${encodeURIComponent(next)}`);
@@ -29,6 +33,11 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
       <p className="text-ink-60 mb-10 max-w-[44ch]">Drawing a curve never needs an account. Signing in lets you leave stories, find people, and edit or delete your curves later.</p>
       {SUPABASE_ENABLED ? (
         <SupabaseSignIn next={next} />
+      ) : !DEV_SIGNIN_ALLOWED ? (
+        <div className="card p-6">
+          <div className="label text-ink-60 mb-2">Not open yet</div>
+          <p className="text-[15px] text-ink-60">Accounts arrive once sign-in is wired up. Drawing a curve never needs one, so go draw yours.</p>
+        </div>
       ) : (
         <form action={devSignIn} className="card p-6">
           <div className="label text-ink-60 mb-2">Local mode · no email is sent</div>

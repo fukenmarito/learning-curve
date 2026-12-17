@@ -33,6 +33,7 @@ Names only; values go in `.env.local` locally and in Vercel's project settings i
 | `NEXT_PUBLIC_INSTAGRAM_URL` | The project's Instagram profile. Placeholder until the account exists. |
 | `NEXT_PUBLIC_DONATE_URL` | "Buy me a coffee" link in the footer and About page. |
 | `ADMIN_EMAILS` | Comma-separated emails allowed into `/admin`. |
+| `ALLOW_DEV_SIGNIN` | Optional. The no-verification local sign-in is off on production deployments; set to `1` to allow it anyway (only for a site nobody else can reach). |
 | `BLOB_READ_WRITE_TOKEN` | Optional. With no Supabase, the data lives in a private Vercel Blob instead of a local file. Vercel sets it when a Blob store is connected to the project. |
 
 ## Three places the data can live
