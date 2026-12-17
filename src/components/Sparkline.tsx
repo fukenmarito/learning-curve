@@ -14,14 +14,7 @@ export default function Sparkline({ values, width = 96, height = 28, className =
     .curve(curveMonotoneX);
   return (
     <svg width={width} height={height} className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id="spark" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0" stopColor="#e5484d" />
-          <stop offset="0.5" stopColor="#12a594" />
-          <stop offset="1" stopColor="#7b5ce0" />
-        </linearGradient>
-      </defs>
-      <path d={gen(values) ?? ""} fill="none" stroke="url(#spark)" strokeWidth="1.5" strokeLinecap="round" />
+      <path d={gen(values) ?? ""} fill="none" stroke="#d93a3f" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }

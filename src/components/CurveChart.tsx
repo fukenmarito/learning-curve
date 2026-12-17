@@ -13,6 +13,7 @@ export interface Layer {
   label: string;
   band?: boolean;
   count?: number;
+  dashed?: boolean;
 }
 
 export interface Props {
@@ -22,6 +23,9 @@ export interface Props {
   maxDays: number;
   yWords: string[];
   storyTimes?: number[];
+  /** Stories pinned on the line itself, at the moment they're about. */
+  pins?: { id: string; t: number }[];
+  onPin?: (id: string, t: number) => void;
   scrubT?: number | null;
   onScrub?: (t: number | null) => void;
   height?: number;
@@ -58,6 +62,8 @@ export default function CurveChart({
   maxDays,
   yWords,
   storyTimes = [],
+  pins = [],
+  onPin,
   scrubT = null,
   onScrub,
   height = 440,
@@ -171,7 +177,8 @@ export default function CurveChart({
                 d={line(l.points) ?? ""}
                 fill="none"
                 stroke={`url(#fade-${l.id})`}
-                strokeWidth={2.2}
+                strokeWidth={l.dashed ? 1.6 : 2.2}
+                strokeDasharray={l.dashed ? "1 5" : undefined}
                 strokeLinecap="round"
                 initial={animate ? { pathLength: 0 } : false}
                 animate={{ pathLength: 1 }}
@@ -194,6 +201,19 @@ export default function CurveChart({
             transition={{ duration: 1.2, ease: "easeInOut" }}
           />
         )}
+
+        {/* stories pinned on the line */}
+        {pins.map((p) => {
+          const l = layers[0];
+          const v = l ? valueAt(l.points, Math.min(p.t, maxDays)) : null;
+          const yy = v == null ? h - MARGIN.bottom - 10 : y(v);
+          return (
+            <g key={p.id} transform={`translate(${x(Math.min(p.t, maxDays))} ${yy})`} style={{ cursor: onPin ? "pointer" : "default" }} onClick={() => onPin?.(p.id, p.t)}>
+              <circle r={8} fill="transparent" />
+              <circle r={3.6} fill="#1a1814" stroke="#f1ece2" strokeWidth="1.5" />
+            </g>
+          );
+        })}
 
         {/* scrub cursor */}
         {scrubT != null && (
@@ -236,7 +256,7 @@ export default function CurveChart({
         <div className="flex flex-wrap gap-x-6 gap-y-2 mt-3 pl-[104px]">
           {layers.map((l) => (
             <span key={l.id} className="label text-ink-60 flex items-center gap-2">
-              <span className="inline-block w-5 h-[2px]" style={{ background: l.color }} />
+              <span className="inline-block w-5 h-[2px]" style={{ background: l.color, opacity: l.dashed ? 0.5 : 1 }} />
               {l.label}
               {l.count != null && <span className="num">({l.count})</span>}
             </span>

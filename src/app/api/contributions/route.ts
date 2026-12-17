@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getDB } from "@/lib/db";
-import { getCrowd, invalidateTopic } from "@/lib/crowd";
+import { getCrowd, getMarkers, invalidateTopic } from "@/lib/crowd";
 import { clientKey, rateLimit } from "@/lib/ratelimit";
 import { compareReadout } from "@/lib/readout";
-import type { AgeBand, Funnel, Gender, LearnedHow, NewContribution, Status } from "@/lib/types";
+import { skillFromPlacements } from "@/lib/aggregate";
+import { cleanPlacements } from "@/lib/placements";
+import { INTENSITIES, type AgeBand, type Funnel, type Gender, type Intensity, type LearnedHow, type NewContribution, type Status } from "@/lib/types";
 
 const AGES = ["under18", "18-24", "25-34", "35-49", "50+"];
 const GENDERS = ["woman", "man", "nonbinary", "na"];
@@ -25,19 +27,22 @@ export async function POST(req: Request) {
 
   const duration = Math.round(Number(body.duration_days));
   if (!(duration > 0 && duration <= 60 * 365)) return NextResponse.json({ error: "Bad duration." }, { status: 400 });
-  const skill = cleanSeries(body.skill);
   const feeling = cleanSeries(body.feeling);
   const times = Array.isArray(body.times) ? body.times.map((t: unknown) => Math.round(Number(t))) : null;
-  if (!skill || !feeling || !times || times.length !== skill.length || times.length !== feeling.length) return NextResponse.json({ error: "Bad curve." }, { status: 400 });
+  if (!feeling || !times || times.length !== feeling.length) return NextResponse.json({ error: "Bad curve." }, { status: 400 });
   for (let i = 0; i < times.length; i++) {
     if (Number.isNaN(times[i]) || times[i] < 0 || times[i] > duration + 1 || (i > 0 && times[i] < times[i - 1])) return NextResponse.json({ error: "Bad times." }, { status: 400 });
   }
+  const markers = await getMarkers(topic.id);
+  const placements = cleanPlacements(body.placements, new Set(markers.map((m) => m.id)), duration);
+  if (!placements) return NextResponse.json({ error: "Bad placements." }, { status: 400 });
+  const skill = skillFromPlacements(placements, markers, times, duration);
 
   const user = await getCurrentUser();
   const anon_key = user ? null : String(body.anon_key ?? "").slice(0, 80) || null;
   if (!user) {
     if (!anon_key) return NextResponse.json({ error: "Missing key." }, { status: 400 });
-    if (await db.hasAnonContribution(topic.id, anon_key)) return NextResponse.json({ error: "You've already drawn this one from this browser. Sign in to redraw it." }, { status: 409 });
+    if (await db.hasAnonContribution(topic.id, anon_key)) return NextResponse.json({ error: "You've already placed yourself on this one from this browser. Sign in to redo it." }, { status: 409 });
   }
 
   const funnel = (FUNNELS.includes(body.funnel) ? body.funnel : user ? "account" : "email") as Funnel;
@@ -54,6 +59,8 @@ export async function POST(req: Request) {
     times,
     skill,
     feeling,
+    placements,
+    intensity: INTENSITIES.some((i) => i.value === body.intensity) ? (body.intensity as Intensity) : null,
     age_band: AGES.includes(body.age_band) ? (body.age_band as AgeBand) : null,
     gender: GENDERS.includes(body.gender) ? (body.gender as Gender) : null,
     prior_experience: typeof body.prior_experience === "boolean" ? body.prior_experience : null,
@@ -70,6 +77,6 @@ export async function POST(req: Request) {
   }
   const row = await db.insertContribution(c);
   invalidateTopic(topic.id);
-  const readout = compareReadout({ times, skill, feeling, duration_days: duration }, crowdBefore, topic.people_noun ?? "people on this curve");
+  const readout = compareReadout({ times, skill, feeling, duration_days: duration, placements }, crowdBefore, markers, topic.people_noun ?? "people on this curve");
   return NextResponse.json({ id: row.id, readout });
 }

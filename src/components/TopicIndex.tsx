@@ -20,7 +20,7 @@ export default function TopicIndex({ topics }: { topics: TopicWithStats[] }) {
             </div>
             <div className="hidden sm:flex items-center gap-4">
               <Sparkline values={t.sparkline} />
-              <span className="label text-ink-60 w-24 text-right">{peopleLine(t.count)}</span>
+              <span className="label text-ink-60 w-28 text-right">{peopleLine(t.count)}{t.markers ? <span className="block text-ink-40">{t.markers} markers</span> : null}</span>
             </div>
             <Arrow className="opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition" size={22} />
           </Link>

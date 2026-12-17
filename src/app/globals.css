@@ -17,6 +17,7 @@
   --color-violet: #7b5ce0;
   --color-pink: #d6409f;
   --color-coral: #e5484d;
+  --color-data: #d93a3f;
   --font-display: "Alte Haas Grotesk", "Alte Haas", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-label: var(--font-inter), "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
@@ -95,20 +96,20 @@ body::before {
   padding-right: var(--gutter);
 }
 
+/* the one accent: red means data, and the word "Curve" */
 .spectrum-text {
-  background: var(--spectrum);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--color-data);
 }
 .spectrum-rule {
   height: 2px;
   width: 48px;
-  background: var(--spectrum);
+  background: var(--color-data);
 }
 .spectrum-bar {
-  background: var(--spectrum);
+  background: var(--color-data);
 }
+.text-data { color: var(--color-data); }
+.bg-data { background: var(--color-data); }
 
 /* links */
 .arrow-link {
@@ -237,5 +238,7 @@ textarea.input { resize: vertical; line-height: 1.5; }
 }
 
 .spectrum-bg {
-  background: var(--spectrum);
+  background: var(--color-data);
 }
+/* red where it's data: the range slider, the drawn line */
+input[type="range"].accent-ink { accent-color: var(--color-data); }

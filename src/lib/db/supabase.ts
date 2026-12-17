@@ -1,7 +1,8 @@
 import { adminClient } from "../supabase/admin";
-import { crowdCurve, sparkline } from "../aggregate";
+import { crowdCurve, mood, sparkline } from "../aggregate";
 import { teaser } from "../hooks";
-import type { Contribution, Profile, Story, Topic, TopicWithStats } from "../types";
+import { markersFromSeeds, ADOPT_AT } from "./local";
+import type { Contribution, Marker, MarkerWithStats, Profile, Story, Topic, TopicWithStats } from "../types";
 import type { DB } from "./types";
 
 type StoryRow = Omit<Story, "author" | "replies" | "liked_by_me"> & {
@@ -22,20 +23,28 @@ const STORY_SELECT = "*, profiles:user_id(username, display_name, instagram)";
 async function statsFor(topics: Topic[]): Promise<TopicWithStats[]> {
   if (!topics.length) return [];
   const sb = adminClient();
-  const { data } = await sb
-    .from("contributions")
-    .select("topic_id, duration_days, times, skill, feeling, hidden")
-    .in("topic_id", topics.map((t) => t.id))
-    .eq("hidden", false);
+  const ids = topics.map((t) => t.id);
+  const [{ data }, { data: mk }] = await Promise.all([
+    sb.from("contributions").select("topic_id, duration_days, times, skill, feeling, placements, hidden").in("topic_id", ids).eq("hidden", false),
+    sb.from("markers").select("*").in("topic_id", ids),
+  ]);
   const by = new Map<string, Contribution[]>();
   for (const c of (data ?? []) as Contribution[]) {
     const arr = by.get(c.topic_id) ?? [];
     arr.push(c);
     by.set(c.topic_id, arr);
   }
+  const markersBy = new Map<string, Marker[]>();
+  for (const m of (mk ?? []) as Marker[]) {
+    const arr = markersBy.get(m.topic_id) ?? [];
+    arr.push(m);
+    markersBy.set(m.topic_id, arr);
+  }
   return topics.map((t) => {
     const cs = by.get(t.id) ?? [];
-    return { ...t, count: cs.length, sparkline: sparkline(cs), hook: teaser(crowdCurve(cs), t.people_noun ?? "people", t.slug) };
+    const markers = markersBy.get(t.id) ?? [];
+    const crowd = crowdCurve(cs, undefined, markers.map((m) => m.id));
+    return { ...t, count: cs.length, sparkline: sparkline(cs), hook: teaser(crowd, markers, t.people_noun ?? "people", t.slug), mood: mood(cs), markers: markers.length };
   });
 }
 
@@ -69,10 +78,34 @@ export const supabaseDB: DB = {
     const { data } = await adminClient().from("topics").select("*").eq("id", id).maybeSingle();
     return (data as Topic) ?? null;
   },
-  async createTopic({ name, slug, created_by_key }) {
-    const { data, error } = await adminClient().from("topics").insert({ name, slug, created_by_key }).select("*").single();
+  async createTopic({ name, slug, created_by_key, markers }) {
+    const sb = adminClient();
+    const { data, error } = await sb.from("topics").insert({ name, slug, created_by_key }).select("*").single();
     if (error) throw error;
-    return data as Topic;
+    const t = data as Topic;
+    if (markers?.length) {
+      const rows = markersFromSeeds(t.id, slug, markers, true).map((m) => { const { id, created_at, ...rest } = m; void id; void created_at; return rest; });
+      await sb.from("markers").insert(rows);
+    }
+    return t;
+  },
+
+  async getMarkers(topicId) {
+    const sb = adminClient();
+    const [{ data: ms }, { data: cs }] = await Promise.all([sb.from("markers").select("*").eq("topic_id", topicId), sb.from("contributions").select("placements").eq("topic_id", topicId).eq("hidden", false)]);
+    const placed = new Map<string, number>();
+    for (const c of (cs ?? []) as { placements: { marker_id: string }[] }[]) for (const p of c.placements ?? []) placed.set(p.marker_id, (placed.get(p.marker_id) ?? 0) + 1);
+    return ((ms ?? []) as Marker[])
+      .map((m): MarkerWithStats => ({ ...m, placed: placed.get(m.id) ?? 0, adopted: m.seeded || (placed.get(m.id) ?? 0) >= ADOPT_AT }))
+      .sort((a, b) => a.tier - b.tier || a.order - b.order);
+  },
+  async proposeMarker(m) {
+    const sb = adminClient();
+    const { count } = await sb.from("markers").select("id", { count: "exact", head: true }).eq("topic_id", m.topic_id);
+    const order = count ?? 0;
+    const { data, error } = await sb.from("markers").insert({ ...m, key: `p-${order}-${Date.now().toString(36)}`, group: null, counts: true, order, seeded: false }).select("*").single();
+    if (error) throw error;
+    return data as Marker;
   },
 
   async getContributions(topicId) {

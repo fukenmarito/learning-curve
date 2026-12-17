@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 import { getDB } from "@/lib/db";
-import { getCrowd } from "@/lib/crowd";
+import { getCrowd, getMarkers } from "@/lib/crowd";
 import { googleFont } from "@/lib/og/fonts";
 import { curvePaths } from "@/lib/og/paths";
 import { compareReadout } from "@/lib/readout";
@@ -28,8 +28,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!c) return new Response("not found", { status: 404 });
   const topic = await db.getTopicById(c.topic_id);
   if (!topic) return new Response("not found", { status: 404 });
-  const crowd = await getCrowd(topic.id);
-  const readout = compareReadout(c, crowd, topic.people_noun ?? "people on this curve");
+  const [crowd, markers] = await Promise.all([getCrowd(topic.id), getMarkers(topic.id)]);
+  const readout = compareReadout(c, crowd, markers, topic.people_noun ?? "people on this curve");
 
   const W = format === "sticker" ? 960 : 1080;
   const H = format === "square" ? 1080 : format === "sticker" ? 1040 : 1920;
@@ -60,17 +60,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ fontSize: titleSize, fontWeight: 800, letterSpacing: -titleSize * 0.04, lineHeight: 0.95 }}>{topic.name}</div>
-          <div style={{ display: "flex", width: 120, height: 6, marginTop: 24, backgroundImage: "linear-gradient(90deg,#e5484d,#f07a1a,#d9a400,#2fa84f,#12a594,#2f6feb,#7b5ce0,#d6409f)" }} />
+          <div style={{ display: "flex", width: 120, height: 6, marginTop: 24, background: "#d93a3f" }} />
         </div>
 
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", gap: 28, fontSize: labelSize, marginBottom: 8, ...LABEL }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{ display: "flex", width: 28, height: 6, backgroundImage: "linear-gradient(90deg,#e5484d,#d9a400,#12a594,#7b5ce0)" }} />
+              <div style={{ display: "flex", width: 28, height: 6, background: "#1a1814" }} />
               <span>Me</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{ display: "flex", width: 28, height: 4, background: "#2f6feb", opacity: 0.5 }} />
+              <div style={{ display: "flex", width: 28, height: 4, background: "#d93a3f", opacity: 0.6 }} />
               <span>The typical path</span>
             </div>
           </div>
@@ -79,18 +79,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
               const yy = box.y + box.h - (i / (SKILL_WORDS.length - 1)) * box.h;
               return <line key={wd} x1={box.x} x2={box.x + box.w} y1={yy} y2={yy} stroke="#1a1814" strokeOpacity={0.08} />;
             })}
-            {p.band && <path d={p.band} fill="#2f6feb" fillOpacity={0.1} />}
-            {p.crowd && <path d={p.crowd} fill="none" stroke="#2f6feb" strokeOpacity={0.45} strokeWidth={5} strokeLinecap="round" />}
+            {p.band && <path d={p.band} fill="#d93a3f" fillOpacity={0.12} />}
+            {p.crowd && <path d={p.crowd} fill="none" stroke="#d93a3f" strokeOpacity={0.6} strokeWidth={5} strokeLinecap="round" />}
             {p.mine && <path d={p.mine} fill="none" stroke="#f1ece2" strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" />}
-            {p.mine && <path d={p.mine} fill="none" stroke="url(#spec)" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />}
-            <defs>
-              <linearGradient id="spec" x1={box.x} x2={box.x + box.w} y1="0" y2="0" gradientUnits="userSpaceOnUse">
-                <stop offset="0" stopColor="#12a594" />
-                <stop offset="0.3" stopColor="#d9a400" />
-                <stop offset="0.6" stopColor="#12a594" />
-                <stop offset="1" stopColor="#7b5ce0" />
-              </linearGradient>
-            </defs>
+            {p.mine && <path d={p.mine} fill="none" stroke="#1a1814" strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />}
           </svg>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: labelSize, marginTop: 4, ...LABEL }}>
             <span>Day 1</span>

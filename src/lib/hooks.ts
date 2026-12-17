@@ -1,6 +1,6 @@
 import { interp } from "./smoothing";
 import { MONTH, WEEK, YEAR, formatDays } from "./time";
-import type { Contribution, CrowdCurve, CrowdPoint, Story } from "./types";
+import type { Contribution, CrowdCurve, CrowdPoint, LadderStat, Marker, Story } from "./types";
 
 function med(points: CrowdPoint[]) {
   return { xs: points.map((p) => p.t), ys: points.map((p) => p.median) };
@@ -65,11 +65,48 @@ export function reachAtMine(times: number[], values: number[], level: number): n
   return null;
 }
 
+export function pct(x: number) {
+  return `${Math.round(x * 100)}%`;
+}
+
+/** "Most surfers get barreled around year 2. A third never have." */
+export function markerLine(m: Pick<Marker, "label">, st: LadderStat, noun: string): string | null {
+  if (st.median == null) return null;
+  const n = noun || "people";
+  const verb = m.label.charAt(0).toLowerCase() + m.label.slice(1);
+  const base = `Most ${n} have ${pastToPresentPerfect(verb)} by ${phrase(st.median)}.`;
+  if (st.share != null && st.share < 0.85) return `${base} ${st.share < 0.5 ? "Most" : pct(1 - st.share) + " of them"} ${st.share < 0.5 ? "never do" : "never have"}.`;
+  return base;
+}
+
+/** Markers are written in the past ("Got barreled"); the sentences need "have got barreled". Good enough. */
+function pastToPresentPerfect(v: string) {
+  return v;
+}
+
+/** The marker with the widest story in this room: a middle rung with a spread, else the top rung people reached. */
+export function headlineMarker(markers: Pick<Marker, "id" | "label" | "tier" | "counts">[], ladder: LadderStat[]): { marker: Pick<Marker, "id" | "label" | "tier" | "counts">; stat: LadderStat } | null {
+  const by = new Map(ladder.map((l) => [l.marker_id, l]));
+  const cands = markers
+    .filter((m) => m.counts)
+    .map((m) => ({ marker: m, stat: by.get(m.id) }))
+    .filter((x): x is { marker: Pick<Marker, "id" | "label" | "tier" | "counts">; stat: LadderStat } => !!x.stat && x.stat.median != null);
+  if (!cands.length) return null;
+  const mid = cands.filter((c) => c.marker.tier === 2 || c.marker.tier === 3);
+  const pool = mid.length ? mid : cands;
+  return pool.sort((a, b) => (b.stat.share == null ? 0 : 1 - b.stat.share) - (a.stat.share == null ? 0 : 1 - a.stat.share))[0];
+}
+
 /** One teaser line for an index row or wall label. Deterministic per slug so it doesn't flicker. */
-export function teaser(crowd: CrowdCurve, noun: string, seed: string): string | null {
+export function teaser(crowd: CrowdCurve, markers: Pick<Marker, "id" | "label" | "tier" | "counts">[], noun: string, seed: string): string | null {
   if (crowd.count < 5) return null;
   const n = noun || "people";
   const lines: string[] = [];
+  const hm = headlineMarker(markers, crowd.ladder);
+  if (hm) {
+    const l = markerLine(hm.marker, hm.stat, n);
+    if (l) lines.push(l, l);
+  }
   const wall = wallAt(crowd);
   if (wall) lines.push(`Most ${n} hit a wall around ${phrase(wall)}.`);
   const low = lowPointAt(crowd);
@@ -85,7 +122,7 @@ export function teaser(crowd: CrowdCurve, noun: string, seed: string): string | 
 }
 
 export interface Seed {
-  kind: "wall" | "low" | "fun" | "people" | "story" | "compare" | "related" | "draw";
+  kind: "wall" | "low" | "fun" | "people" | "story" | "compare" | "related" | "draw" | "marker";
   title: string;
   text: string;
   href: string;
@@ -93,11 +130,23 @@ export interface Seed {
 }
 
 /** Little seeds of curiosity for a topic page: where to go next. */
-export function seeds(opts: { slug: string; noun: string; crowd: CrowdCurve; stories: Story[]; byAge: { band: string; label: string; crowd: CrowdCurve }[]; related: { slug: string; name: string; shared: number }[] }): Seed[] {
-  const { slug, noun, crowd, stories, byAge, related } = opts;
+export function seeds(opts: { slug: string; noun: string; crowd: CrowdCurve; markers: Pick<Marker, "id" | "label" | "tier" | "counts">[]; stories: Story[]; byAge: { band: string; label: string; crowd: CrowdCurve }[]; related: { slug: string; name: string; shared: number }[] }): Seed[] {
+  const { slug, noun, crowd, markers, stories, byAge, related } = opts;
   const n = noun || "people";
   const out: Seed[] = [];
   const near = (t: number) => stories.filter((s) => Math.abs(Math.log1p(s.t_days / 30) - Math.log1p(t / 30)) < 0.4);
+
+  // the rarest rung people still reach
+  const by = new Map(crowd.ladder.map((l) => [l.marker_id, l]));
+  const rare = markers
+    .filter((m) => m.counts && m.tier >= 3)
+    .map((m) => ({ m, st: by.get(m.id) }))
+    .filter((x) => x.st?.median != null && x.st.share != null)
+    .sort((a, b) => a.st!.share! - b.st!.share!)[0];
+  if (rare) {
+    const k = stories.filter((s) => s.marker_id === rare.m.id).length;
+    out.push({ kind: "marker", t: rare.st!.median!, title: `${rare.m.label}: ${pct(rare.st!.share!)} of ${n} ever do`, text: k ? `${k} ${k === 1 ? "person" : "people"} told the story of that day.` : `Those who did got there around ${phrase(rare.st!.median!)}. Nobody has told that story yet.`, href: `/curve/${slug}?t=${Math.round(rare.st!.median!)}` });
+  }
 
   const wall = wallAt(crowd);
   if (wall) {

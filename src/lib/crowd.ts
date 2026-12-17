@@ -11,12 +11,17 @@ export async function getCrowd(topicId: string, filters?: Filters): Promise<Crow
   const key = `crowd:${topicId}:${filtersKey(filters)}`;
   return cached(key, TTL, async () => {
     const db = await getDB();
-    const cs = await db.getContributions(topicId);
-    return crowdCurve(cs, filters);
+    const [cs, markers] = await Promise.all([db.getContributions(topicId), db.getMarkers(topicId)]);
+    return crowdCurve(cs, filters, markers.map((m) => m.id));
   });
 }
 
 export function invalidateTopic(topicId: string) {
   invalidate(`crowd:${topicId}`);
+  invalidate(`markers:${topicId}`);
   invalidate("topics:");
+}
+
+export async function getMarkers(topicId: string) {
+  return cached(`markers:${topicId}`, TTL, async () => (await getDB()).getMarkers(topicId));
 }

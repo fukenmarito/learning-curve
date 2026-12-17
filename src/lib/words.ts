@@ -24,15 +24,51 @@ export const SPECTRUM = [
   "#d6409f", // pink
 ];
 
+/** One data colour. Red means "data" everywhere in the product; the UI stays ink on bone. */
+export const RED = "#d93a3f";
 export const COLORS = {
-  skill: "#2f6feb",
-  feeling: "#e5484d",
-  groupA: "#12a594",
-  groupB: "#d6409f",
+  data: RED,
+  skill: RED,
+  feeling: RED,
+  groupA: RED,
+  groupB: "#1a1814",
   you: "#1a1814",
 };
 
 export const SPECTRUM_CSS = `linear-gradient(90deg,${SPECTRUM.join(",")})`;
+
+/** Feeling 0..100 as a paint colour: miserable violet, frustrating red, okay blue, fun green, euphoric orange. */
+const TINT_STOPS: [number, string][] = [
+  [0, "#7b5ce0"],
+  [25, "#e5484d"],
+  [50, "#2f6feb"],
+  [75, "#2fa84f"],
+  [100, "#f07a1a"],
+];
+export function tintFor(feeling: number): string {
+  const v = Math.max(0, Math.min(100, feeling));
+  for (let i = 1; i < TINT_STOPS.length; i++) {
+    const [b, cb] = TINT_STOPS[i];
+    if (v <= b) {
+      const [a, ca] = TINT_STOPS[i - 1];
+      return mixHex(ca, cb, (v - a) / (b - a));
+    }
+  }
+  return TINT_STOPS[TINT_STOPS.length - 1][1];
+}
+export function hexToRgb(c: string): [number, number, number] {
+  return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+}
+function mixHex(a: string, b: string, t: number) {
+  const A = hexToRgb(a),
+    B = hexToRgb(b);
+  const h = (x: number) => Math.round(x).toString(16).padStart(2, "0");
+  return `#${h(A[0] + (B[0] - A[0]) * t)}${h(A[1] + (B[1] - A[1]) * t)}${h(A[2] + (B[2] - A[2]) * t)}`;
+}
+
+export function tierWord(tier: number) {
+  return ["First steps", "Getting there", "Solid", "Advanced", "Elite"][Math.max(0, Math.min(4, tier))];
+}
 
 export function formatCount(n: number) {
   return new Intl.NumberFormat("en-US").format(n);

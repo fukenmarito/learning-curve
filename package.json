@@ -9,7 +9,8 @@
     "lint": "eslint",
     "seed": "tsx scripts/seed.ts",
     "seed:purge": "tsx scripts/purge-seed.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ladders:sync": "tsx scripts/sync-ladders.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

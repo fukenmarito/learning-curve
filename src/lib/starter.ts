@@ -24,6 +24,14 @@ export const STARTER_TOPICS = [
     people_noun: "skaters",
   },
   {
+    slug: "running",
+    name: "Running",
+    description: "The first 5k, then the one where you cried at mile 20.",
+    category: "Sports",
+    aliases: ["run", "runner", "marathon", "jogging"],
+    people_noun: "runners",
+  },
+  {
     slug: "cooking",
     name: "Cooking",
     description: "Burnt pans, then dinner for friends.",

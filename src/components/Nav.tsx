@@ -8,7 +8,7 @@ export default function Nav({ user }: { user: { name: string | null; username: s
         The Learning <span className="spectrum-text">Curve</span>
       </Link>
       <nav className="flex items-center gap-6">
-        <Link href="/exhibition#curves" className="label-md hidden sm:inline hover:opacity-60">Exhibition</Link>
+        <Link href="/exhibition" className="label-md hidden sm:inline hover:opacity-60">Exhibition</Link>
         <Link href="/about" className="label-md hidden sm:inline hover:opacity-60">About</Link>
         <Link href="/" className="label-md hidden sm:inline-flex items-center gap-1.5 hover:opacity-60" title="Back to the front door"><Eye size={14} /> Front door</Link>
         {user ? (

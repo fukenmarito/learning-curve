@@ -4,20 +4,24 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { anonKey } from "@/lib/anon";
 import { formatDays, readoutTime } from "@/lib/time";
-import type { Story } from "@/lib/types";
+import type { MarkerWithStats, Story } from "@/lib/types";
 
 interface Props {
   topicId: string;
   topicSlug: string;
   stories: Story[];
+  markers: MarkerWithStats[];
   onChange: (stories: Story[]) => void;
   scrubT: number | null;
+  activeMarker: string | null;
   maxDays: number;
   signedIn: boolean;
   composeOpen: boolean;
   setComposeOpen: (v: boolean) => void;
   composeT: number;
   setComposeT: (t: number) => void;
+  composeMarker: string | null;
+  setComposeMarker: (id: string | null) => void;
 }
 
 function tToU(t: number, max: number) {
@@ -27,13 +31,18 @@ function uToT(u: number, max: number) {
   return Math.round(Math.expm1(u * Math.log1p(max / 30)) * 30);
 }
 
-export default function StoriesPanel({ topicId, topicSlug, stories, onChange, scrubT, maxDays, signedIn, composeOpen, setComposeOpen, composeT, setComposeT }: Props) {
+export default function StoriesPanel({ topicId, topicSlug, stories, markers, onChange, scrubT, activeMarker, maxDays, signedIn, composeOpen, setComposeOpen, composeT, setComposeT, composeMarker, setComposeMarker }: Props) {
   const router = useRouter();
-  const near = scrubT == null ? stories : stories.filter((s) => Math.abs(Math.log1p(s.t_days / 30) - Math.log1p(scrubT / 30)) < 0.4);
-  const list = near.slice().sort((a, b) => b.likes_count - a.likes_count);
+  const markerName = (id: string | null) => (id ? markers.find((m) => m.id === id)?.label ?? null : null);
+  const near = activeMarker
+    ? stories.filter((s) => s.marker_id === activeMarker || (scrubT != null && Math.abs(Math.log1p(s.t_days / 30) - Math.log1p(scrubT / 30)) < 0.4))
+    : scrubT == null
+      ? stories
+      : stories.filter((s) => Math.abs(Math.log1p(s.t_days / 30) - Math.log1p(scrubT / 30)) < 0.4);
+  const list = near.slice().sort((a, b) => (activeMarker ? Number(b.marker_id === activeMarker) - Number(a.marker_id === activeMarker) : 0) || b.likes_count - a.likes_count);
 
-  async function post(text: string, parent_id: string | null, t_days: number) {
-    const r = await fetch("/api/stories", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ topic_id: topicId, text, parent_id, t_days }) });
+  async function post(text: string, parent_id: string | null, t_days: number, marker_id: string | null) {
+    const r = await fetch("/api/stories", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ topic_id: topicId, text, parent_id, t_days, marker_id }) });
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       throw new Error(j.error ?? "Could not post");
@@ -71,7 +80,7 @@ export default function StoriesPanel({ topicId, topicSlug, stories, onChange, sc
     <aside className="flex flex-col h-full">
       <div className="flex items-baseline justify-between mb-4">
         <div className="label text-ink-60">
-          {scrubT == null ? `${stories.length} ${stories.length === 1 ? "story" : "stories"} on this curve` : `${near.length} near ${readoutTime(scrubT).toLowerCase()}`}
+          {activeMarker ? `${near.length} around “${markerName(activeMarker)}”` : scrubT == null ? `${stories.length} ${stories.length === 1 ? "story" : "stories"} in this room` : `${near.length} near ${readoutTime(scrubT).toLowerCase()}`}
         </div>
         {!composeOpen && (
           <button className="arrow-link" onClick={() => setComposeOpen(true)}>Leave a story →</button>
@@ -83,11 +92,14 @@ export default function StoriesPanel({ topicId, topicSlug, stories, onChange, sc
           signedIn={signedIn}
           topicSlug={topicSlug}
           maxDays={maxDays}
+          markers={markers}
           t={composeT}
           setT={setComposeT}
+          marker={composeMarker}
+          setMarker={setComposeMarker}
           onCancel={() => setComposeOpen(false)}
           onSubmit={async (text) => {
-            await post(text, null, composeT);
+            await post(text, null, composeT, composeMarker);
             setComposeOpen(false);
           }}
         />
@@ -96,18 +108,18 @@ export default function StoriesPanel({ topicId, topicSlug, stories, onChange, sc
       <div className="overflow-auto flex-1 -mr-2 pr-2">
         {list.length === 0 && (
           <p className="text-ink-60 text-[15px] py-4">
-            {stories.length === 0 ? "No stories yet. Be the first to pin one to the curve." : "Nothing pinned right here. Slide along the curve."}
+            {stories.length === 0 ? "No stories yet. Be the first to pin one to a marker." : "Nothing pinned right here. Slide along the curve, or pick a marker."}
           </p>
         )}
         {list.map((s) => (
-          <StoryItem key={s.id} s={s} onLike={like} onReport={report} onDelete={remove} onReply={(text) => post(text, s.id, s.t_days)} signedIn={signedIn} topicSlug={topicSlug} />
+          <StoryItem key={s.id} s={s} markerName={markerName(s.marker_id)} onLike={like} onReport={report} onDelete={remove} onReply={(text) => post(text, s.id, s.t_days, s.marker_id)} signedIn={signedIn} topicSlug={topicSlug} />
         ))}
       </div>
     </aside>
   );
 }
 
-function StoryItem({ s, onLike, onReport, onDelete, onReply, signedIn, topicSlug }: { s: Story; onLike: (s: Story) => void; onReport: (s: Story) => void; onDelete: (s: Story) => void; onReply: (text: string) => Promise<void>; signedIn: boolean; topicSlug: string }) {
+function StoryItem({ s, markerName, onLike, onReport, onDelete, onReply, signedIn, topicSlug }: { s: Story; markerName: string | null; onLike: (s: Story) => void; onReport: (s: Story) => void; onDelete: (s: Story) => void; onReply: (text: string) => Promise<void>; signedIn: boolean; topicSlug: string }) {
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -122,6 +134,7 @@ function StoryItem({ s, onLike, onReport, onDelete, onReply, signedIn, topicSlug
         {s.author_line && <span>· {s.author_line}</span>}
         <span>· {readoutTime(s.t_days)}</span>
       </div>
+      {markerName && <div className="label text-data mt-1">▲ {markerName}</div>}
       <p className="mt-2 text-[16px] leading-relaxed">{s.text}</p>
       <div className="mt-2 flex items-center gap-4">
         <button className="label flex items-center gap-1 hover:opacity-60" onClick={() => onLike(s)} aria-pressed={s.liked_by_me}>
@@ -182,7 +195,7 @@ function StoryItem({ s, onLike, onReport, onDelete, onReply, signedIn, topicSlug
   );
 }
 
-function Compose({ signedIn, topicSlug, maxDays, t, setT, onCancel, onSubmit }: { signedIn: boolean; topicSlug: string; maxDays: number; t: number; setT: (t: number) => void; onCancel: () => void; onSubmit: (text: string) => Promise<void> }) {
+function Compose({ signedIn, topicSlug, maxDays, markers, t, setT, marker, setMarker, onCancel, onSubmit }: { signedIn: boolean; topicSlug: string; maxDays: number; markers: MarkerWithStats[]; t: number; setT: (t: number) => void; marker: string | null; setMarker: (id: string | null) => void; onCancel: () => void; onSubmit: (text: string) => Promise<void> }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   if (!signedIn) {
@@ -212,11 +225,16 @@ function Compose({ signedIn, topicSlug, maxDays, t, setT, onCancel, onSubmit }: 
         }
       }}
     >
-      <div className="label text-ink-60 mb-2">Where on the curve? · <span className="text-ink">{formatDays(t)} in</span></div>
+      <div className="label text-ink-60 mb-2">Which marker is this about? · optional</div>
+      <select className="input !text-[15px] mb-4" value={marker ?? ""} onChange={(e) => setMarker(e.target.value || null)}>
+        <option value="">Just a moment in time</option>
+        {markers.filter((m) => m.adopted).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+      </select>
+      <div className="label text-ink-60 mb-2">When? · <span className="text-ink">{formatDays(t)} in</span></div>
       <input type="range" min={0} max={1000} value={Math.round(tToU(t, maxDays) * 1000)} onChange={(e) => setT(uToT(Number(e.target.value) / 1000, maxDays))} className="w-full accent-ink mb-4" />
-      <textarea className="input text-[16px]" rows={3} maxLength={600} placeholder="What was going on at this point? e.g. this is where you finally learn to pop up" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+      <textarea className="input text-[16px]" rows={3} maxLength={600} placeholder="What was that day like? e.g. the first barrel: two seconds, then a year of chasing it" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
       <div className="flex items-center gap-4 mt-3">
-        <button className="btn btn-sm" disabled={busy || !text.trim()}>Pin it to the curve</button>
+        <button className="btn btn-sm" disabled={busy || !text.trim()}>Pin it</button>
         <button type="button" className="arrow-link" onClick={onCancel}>Cancel</button>
         <span className="label text-ink-40 ml-auto num">{text.length}/600</span>
       </div>

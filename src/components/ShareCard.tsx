@@ -31,7 +31,7 @@ export default function ShareCard({ contributionId, topicName }: { contributionI
       <img src={story} alt={`Your ${topicName} curve`} width={270} height={480} className="hair bg-bone" />
       <div>
         <div className="label text-ink-60 mb-3">Or the plain card</div>
-        <h3 className="heading text-[24px] mb-2">Just the curve, Strava style.</h3>
+        <h3 className="heading text-[24px] mb-2">Just the line, Strava style.</h3>
         <p className="text-ink-60 text-[15px] mb-6 max-w-[40ch]">Your line over the typical path, Strava style. Tag the project so the next person finds it.</p>
         <div className="flex flex-wrap gap-3">
           <a className="btn btn-sm" href={story} download={`learning-curve-${contributionId}-story.png`}>Download for stories</a>

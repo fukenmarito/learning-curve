@@ -4,22 +4,25 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import CurveChart, { valueAt, type Layer } from "./CurveChart";
 import FilterChips from "./FilterChips";
+import Journey from "./Journey";
+import LadderChart from "./LadderChart";
 import StoriesPanel from "./StoriesPanel";
 import Seeds from "./Seeds";
 import type { Seed } from "@/lib/hooks";
 import { anonKey } from "@/lib/anon";
 import { describeFilters, filtersToParams, isEmptyFilters } from "@/lib/filters";
 import { readoutTime } from "@/lib/time";
-import { COLORS, FEELING_WORDS, SKILL_WORDS, feelingWord, peopleLine, skillWord } from "@/lib/words";
-import type { CrowdCurve, Filters, Story, Topic } from "@/lib/types";
+import { COLORS, FEELING_WORDS, SKILL_WORDS, feelingWord, skillWord } from "@/lib/words";
+import type { CrowdCurve, Filters, MarkerWithStats, Story, Topic } from "@/lib/types";
 
-type Mode = "skill" | "feeling" | "both";
+type Mode = "ladder" | "skill" | "feeling" | "both";
 type Drawer = "filters" | "compare" | null;
 
 interface Props {
   topic: Topic;
   initialCrowd: CrowdCurve;
   initialStories: Story[];
+  markers: MarkerWithStats[];
   initialFilters: Filters;
   initialCompare: { a: Filters; b: Filters } | null;
   signedIn: boolean;
@@ -34,8 +37,8 @@ async function fetchCrowd(slug: string, f: Filters): Promise<CrowdCurve> {
   return r.json();
 }
 
-export default function Exhibit({ topic, initialCrowd, initialStories, initialFilters, initialCompare, signedIn, openStory, hasSeed, seeds, initialT }: Props) {
-  const [mode, setMode] = useState<Mode>("skill");
+export default function Exhibit({ topic, initialCrowd, initialStories, markers, initialFilters, initialCompare, signedIn, openStory, hasSeed, seeds, initialT }: Props) {
+  const [mode, setMode] = useState<Mode>(initialCompare ? "skill" : "ladder");
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const [fetched, setFetched] = useState<{ key: string; crowd: CrowdCurve } | null>(null);
   const filterKey = filtersToParams(filters).toString();
@@ -48,9 +51,12 @@ export default function Exhibit({ topic, initialCrowd, initialStories, initialFi
   const [crowdB, setCrowdB] = useState<CrowdCurve | null>(null);
   const [scrubT, setScrubT] = useState<number | null>(initialT);
   const [pinned, setPinned] = useState<number | null>(initialT);
+  const [activeMarker, setActiveMarker] = useState<string | null>(null);
   const [stories, setStories] = useState<Story[]>(initialStories);
   const [composeOpen, setComposeOpen] = useState(!!openStory);
   const [composeT, setComposeT] = useState(openStory?.t ?? Math.round(initialCrowd.maxDays / 4));
+  const [composeMarker, setComposeMarker] = useState<string | null>(null);
+  const noun = topic.people_noun ?? "people";
 
   // keep the URL in step so views can be shared
   useEffect(() => {
@@ -89,9 +95,12 @@ export default function Exhibit({ topic, initialCrowd, initialStories, initialFi
     };
   }, [cmpOn, cmpA, cmpB, topic.slug]);
 
+  // the ladder has no two-group form, so comparing shows the skill line instead
+  const shownMode: Mode = cmpOn && (mode === "ladder" || mode === "both") ? "skill" : mode;
+
   const maxDays = Math.max(crowd.maxDays, crowdA?.maxDays ?? 0, crowdB?.maxDays ?? 0, 30);
-  const metric: "skill" | "feeling" = mode === "feeling" ? "feeling" : "skill";
-  const yWords = mode === "feeling" ? FEELING_WORDS : SKILL_WORDS;
+  const metric: "skill" | "feeling" = shownMode === "feeling" ? "feeling" : "skill";
+  const yWords = shownMode === "feeling" ? FEELING_WORDS : SKILL_WORDS;
 
   const layers: Layer[] = useMemo(() => {
     if (cmpOn && crowdA && crowdB) {
@@ -101,20 +110,20 @@ export default function Exhibit({ topic, initialCrowd, initialStories, initialFi
       ];
     }
     const out: Layer[] = [];
-    if (mode !== "feeling") out.push({ id: "skill", points: crowd.skill, color: COLORS.skill, label: "Skill · the typical path", band: true });
-    if (mode !== "skill") out.push({ id: "feeling", points: crowd.feeling, color: COLORS.feeling, label: "Feeling · the typical path", band: true });
+    if (shownMode !== "feeling") out.push({ id: "skill", points: crowd.skill, color: COLORS.data, label: "Skill · computed from the markers people placed", band: true });
+    if (shownMode === "feeling" || shownMode === "both") out.push({ id: "feeling", points: crowd.feeling, color: COLORS.data, label: "Feeling · drawn by hand", band: shownMode === "feeling", dashed: shownMode === "both" });
     return out;
-  }, [cmpOn, crowdA, crowdB, crowd, mode, metric, cmpA, cmpB]);
+  }, [cmpOn, crowdA, crowdB, crowd, shownMode, metric, cmpA, cmpB]);
 
   const individuals = useMemo(() => {
     if (cmpOn || !crowd.individuals) return [];
     return crowd.individuals.flatMap((c) => {
       const out = [];
-      if (mode !== "feeling") out.push({ times: c.times, values: c.skill, color: COLORS.skill });
-      if (mode !== "skill") out.push({ times: c.times, values: c.feeling, color: COLORS.feeling });
+      if (shownMode !== "feeling") out.push({ times: c.times, values: c.skill, color: COLORS.data });
+      if (shownMode === "feeling" || shownMode === "both") out.push({ times: c.times, values: c.feeling, color: COLORS.data });
       return out;
     });
-  }, [crowd.individuals, mode, cmpOn]);
+  }, [crowd.individuals, shownMode, cmpOn]);
 
   const emptyNote = useMemo(() => {
     if (cmpOn) {
@@ -148,144 +157,176 @@ export default function Exhibit({ topic, initialCrowd, initialStories, initialFi
   }, [scrubT, cmpOn, crowdA, crowdB, crowd, metric, nearCount]);
 
   const onScrub = useCallback((t: number | null) => setScrubT(t ?? pinned), [pinned]);
-  const jump = useCallback((t: number) => {
+  const jump = useCallback((t: number, markerId: string | null = null) => {
     setPinned(t);
     setScrubT(t);
+    setActiveMarker(markerId);
     document.getElementById("chart")?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, []);
+  const onStation = useCallback((t: number | null, markerId: string | null) => {
+    setPinned(t);
+    setScrubT(t);
+    setActiveMarker(markerId);
+  }, []);
+  const onLadderHover = useCallback((id: string | null, t: number | null) => {
+    if (id) {
+      setScrubT(t ?? pinned);
+    } else {
+      setScrubT(pinned);
+    }
+  }, [pinned]);
+  const onLadderPick = useCallback((id: string, t: number | null) => {
+    if (activeMarker === id) {
+      setActiveMarker(null);
+      setPinned(null);
+      setScrubT(null);
+      return;
+    }
+    setActiveMarker(id);
+    setPinned(t);
+    setScrubT(t);
+    setComposeMarker(id);
+  }, [activeMarker]);
 
   const early = crowd.count < 5 && isEmptyFilters(filters) && !cmpOn;
+  const pins = useMemo(() => stories.filter((s) => !s.parent_id).map((s) => ({ id: s.id, t: s.t_days })), [stories]);
+  const activeLabel = activeMarker ? markers.find((m) => m.id === activeMarker)?.label : null;
 
   return (
-    <div className="gutter pt-10">
-      {/* wall label */}
-      <div className="flex flex-wrap items-end justify-between gap-6 mb-8">
-        <div>
-          <div className="label text-ink-60 mb-3">
-            {topic.category ? `${topic.category} · ` : ""}
-            {peopleLine(crowd.count)}
-            {hasSeed && " · includes sample data"}
+    <div>
+      <Journey topic={topic} noun={noun} crowd={initialCrowd} markers={markers} stories={stories} hasSeed={hasSeed} scrubT={scrubT} onStation={onStation} />
+
+      <div className="gutter">
+        {/* controls */}
+        <div className="flex flex-wrap items-center justify-between gap-4 hair-t hair-b py-3 mb-6">
+          <div className="flex items-center gap-1">
+            {(["ladder", "skill", "feeling", "both"] as Mode[]).map((m) => (
+              <button key={m} className="chip" data-active={shownMode === m} onClick={() => setMode(m)} disabled={cmpOn && (m === "both" || m === "ladder")} style={{ opacity: cmpOn && (m === "both" || m === "ladder") ? 0.4 : 1 }}>
+                {m}
+              </button>
+            ))}
           </div>
-          <h1 className="display text-[clamp(48px,8vw,120px)]">{topic.name}</h1>
-          <div className="spectrum-rule mt-4" />
-          {topic.description && <p className="text-ink-60 mt-4 max-w-[48ch]">{topic.description}</p>}
-        </div>
-        <div className="flex items-center gap-4">
-          <Link href={`/curve/${topic.slug}/draw`} className="btn">Draw yours →</Link>
-        </div>
-      </div>
-
-      {/* controls */}
-      <div className="flex flex-wrap items-center justify-between gap-4 hair-t hair-b py-3 mb-6">
-        <div className="flex items-center gap-1">
-          {(["skill", "feeling", "both"] as Mode[]).map((m) => (
-            <button key={m} className="chip" data-active={mode === m} onClick={() => setMode(m)} disabled={cmpOn && m === "both"} style={{ opacity: cmpOn && m === "both" ? 0.4 : 1 }}>
-              {m}
+          <div className="min-h-[16px] label text-ink flex-1 text-center hidden md:block">
+            {activeLabel ? <span>{activeLabel.toUpperCase()} · {readout ?? ""}</span> : readout ?? <span className="text-ink-40">Hover the ladder, or slide along the curve, to read what people were going through</span>}
+          </div>
+          <div className="flex items-center gap-2">
+            <button className="chip" data-active={drawer === "filters"} onClick={() => setDrawer(drawer === "filters" ? null : "filters")}>
+              Filters{!isEmptyFilters(filters) && !cmpOn ? " · on" : ""}
             </button>
-          ))}
+            <button className="chip" data-active={drawer === "compare"} onClick={() => setDrawer(drawer === "compare" ? null : "compare")}>
+              Compare{cmpOn ? " · on" : ""}
+            </button>
+            <button className="label text-ink-40 hover:text-ink ml-2" onClick={() => reportTopic(topic.id)}>Report</button>
+          </div>
         </div>
-        <div className="min-h-[16px] label text-ink flex-1 text-center hidden md:block">
-          {readout ?? <span className="text-ink-40">Slide along the curve to read what people were going through</span>}
-        </div>
-        <div className="flex items-center gap-2">
-          <button className="chip" data-active={drawer === "filters"} onClick={() => setDrawer(drawer === "filters" ? null : "filters")}>
-            Filters{!isEmptyFilters(filters) && !cmpOn ? " · on" : ""}
-          </button>
-          <button className="chip" data-active={drawer === "compare"} onClick={() => setDrawer(drawer === "compare" ? null : "compare")}>
-            Compare{cmpOn ? " · on" : ""}
-          </button>
-          <button className="label text-ink-40 hover:text-ink ml-2" onClick={() => reportTopic(topic.id)}>Report</button>
-        </div>
-      </div>
 
-      <AnimatePresence initial={false}>
-        {drawer && (
-          <motion.div key={drawer} className="panel overflow-hidden mb-8" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.35, ease: "easeOut" }}>
-            <div className="p-6">
-              {drawer === "filters" ? (
-                <>
-                  <div className="flex items-baseline justify-between mb-2">
-                    <div className="heading text-[20px]">Show people like you</div>
-                    <button className="arrow-link" onClick={() => setFilters({})}>Clear</button>
-                  </div>
-                  <FilterChips value={filters} onChange={(f) => { setCmpOn(false); setFilters(f); }} />
-                  <p className="label text-ink-60 mt-4">Views with fewer than 5 people stay blank, so nobody can be singled out.</p>
-                </>
-              ) : (
-                <>
-                  <div className="flex items-baseline justify-between mb-2">
-                    <div className="heading text-[20px]">Compare two groups</div>
-                    <div className="flex gap-4">
-                      <button className="chip" data-active={cmpOn} onClick={() => setCmpOn(!cmpOn)}>{cmpOn ? "Comparing" : "Turn on"}</button>
-                      <button className="arrow-link" onClick={() => { setCmpA({}); setCmpB({}); setCmpOn(false); }}>Clear</button>
+        <AnimatePresence initial={false}>
+          {drawer && (
+            <motion.div key={drawer} className="panel overflow-hidden mb-8" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.35, ease: "easeOut" }}>
+              <div className="p-6">
+                {drawer === "filters" ? (
+                  <>
+                    <div className="flex items-baseline justify-between mb-2">
+                      <div className="heading text-[20px]">Show people like you</div>
+                      <button className="arrow-link" onClick={() => setFilters({})}>Clear</button>
                     </div>
-                  </div>
-                  <div className="grid lg:grid-cols-2 gap-8">
-                    <div>
-                      <div className="label flex items-center gap-2 mb-1"><span className="inline-block w-4 h-[2px]" style={{ background: COLORS.groupA }} /> Group A · {describeFilters(cmpA)}</div>
-                      <FilterChips value={cmpA} onChange={(f) => { setCmpA(f); setCmpOn(true); }} />
+                    <FilterChips value={filters} onChange={(f) => { setCmpOn(false); setFilters(f); }} />
+                    <p className="label text-ink-60 mt-4">Views with fewer than 5 people stay blank, so nobody can be singled out.</p>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-baseline justify-between mb-2">
+                      <div className="heading text-[20px]">Compare two groups</div>
+                      <div className="flex gap-4">
+                        <button className="chip" data-active={cmpOn} onClick={() => setCmpOn(!cmpOn)}>{cmpOn ? "Comparing" : "Turn on"}</button>
+                        <button className="arrow-link" onClick={() => { setCmpA({}); setCmpB({}); setCmpOn(false); }}>Clear</button>
+                      </div>
                     </div>
-                    <div>
-                      <div className="label flex items-center gap-2 mb-1"><span className="inline-block w-4 h-[2px]" style={{ background: COLORS.groupB }} /> Group B · {describeFilters(cmpB)}</div>
-                      <FilterChips value={cmpB} onChange={(f) => { setCmpB(f); setCmpOn(true); }} />
+                    <div className="grid lg:grid-cols-2 gap-8">
+                      <div>
+                        <div className="label flex items-center gap-2 mb-1"><span className="inline-block w-4 h-[2px]" style={{ background: COLORS.groupA }} /> Group A · {describeFilters(cmpA)}</div>
+                        <FilterChips value={cmpA} onChange={(f) => { setCmpA(f); setCmpOn(true); }} />
+                      </div>
+                      <div>
+                        <div className="label flex items-center gap-2 mb-1"><span className="inline-block w-4 h-[2px]" style={{ background: COLORS.groupB }} /> Group B · {describeFilters(cmpB)}</div>
+                        <FilterChips value={cmpB} onChange={(f) => { setCmpB(f); setCmpOn(true); }} />
+                      </div>
                     </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <div className="grid lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] gap-10">
-        <div id="chart" className="scroll-mt-24">
-          <div className="md:hidden label mb-3 min-h-[16px]">{readout}</div>
-          <CurveChart
-            layers={layers}
-            individuals={individuals}
-            maxDays={maxDays}
-            yWords={yWords}
-            storyTimes={stories.map((s) => s.t_days)}
-            scrubT={scrubT}
-            onScrub={onScrub}
-            emptyNote={emptyNote}
-            height={460}
-          />
-          {early && (
-            <div className="mt-6 card p-5 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="heading text-[18px]">Early days.</div>
-                <div className="text-[15px] text-ink-60">
-                  {crowd.count === 0 ? "Nobody has drawn this one yet. The first curves come from people like you." : `Only ${crowd.count} ${crowd.count === 1 ? "person has" : "people have"} drawn this one. The typical path shows once there are 5.`}
-                </div>
+                  </>
+                )}
               </div>
-              <Link href={`/curve/${topic.slug}/draw`} className="arrow-link">Add yours →</Link>
-            </div>
+            </motion.div>
           )}
-          {!early && crowd.skill.length > 0 && (
-            <div className="label text-ink-60 mt-4 pl-[104px] flex flex-wrap gap-x-4">
-              <span>The line is the typical path · the soft band is where most people are · it fades where fewer people have got that far</span>
-              {pinned != null && <button className="text-ink underline" onClick={() => { setPinned(null); setScrubT(null); }}>Unpin</button>}
-            </div>
-          )}
+        </AnimatePresence>
+
+        <div className="grid lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] gap-10">
+          <div id="chart" className="scroll-mt-24">
+            <div className="md:hidden label mb-3 min-h-[16px]">{readout}</div>
+            {shownMode === "ladder" ? (
+              <>
+                <LadderChart markers={markers} ladder={crowd.ladder} maxDays={maxDays} noun={noun} activeId={activeMarker} onHover={onLadderHover} onPick={onLadderPick} />
+                <div className="label text-ink-60 mt-4 flex flex-wrap gap-x-4">
+                  <span><span className="text-data">●</span> the typical moment · the bar is where the middle half got there · the figure is how many of those far enough in have it</span>
+                  {activeMarker && <button className="text-ink underline" onClick={() => onLadderPick(activeMarker, null)}>Clear</button>}
+                </div>
+              </>
+            ) : (
+              <>
+                <CurveChart
+                  layers={layers}
+                  individuals={individuals}
+                  maxDays={maxDays}
+                  yWords={yWords}
+                  storyTimes={[]}
+                  pins={pins}
+                  onPin={(id, t) => { jump(t, stories.find((s) => s.id === id)?.marker_id ?? null); }}
+                  scrubT={scrubT}
+                  onScrub={onScrub}
+                  emptyNote={emptyNote}
+                  height={460}
+                />
+                {!early && crowd.skill.length > 0 && (
+                  <div className="label text-ink-60 mt-4 pl-[104px] flex flex-wrap gap-x-4">
+                    <span>The line is the typical path · the soft band is where most people are · the dots are stories, pinned where they happened</span>
+                    {pinned != null && <button className="text-ink underline" onClick={() => { setPinned(null); setScrubT(null); setActiveMarker(null); }}>Unpin</button>}
+                  </div>
+                )}
+              </>
+            )}
+            {early && (
+              <div className="mt-6 card p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="heading text-[18px]">Early days.</div>
+                  <div className="text-[15px] text-ink-60">
+                    {crowd.count === 0 ? "Nobody is on this ladder yet. The first places come from people like you." : `Only ${crowd.count} ${crowd.count === 1 ? "person is" : "people are"} on this ladder. The typical path shows once there are 5.`}
+                  </div>
+                </div>
+                <Link href={`/curve/${topic.slug}/draw`} className="arrow-link">Place yourself →</Link>
+              </div>
+            )}
+          </div>
+          <div className="lg:h-[620px]">
+            <StoriesPanel
+              topicId={topic.id}
+              topicSlug={topic.slug}
+              stories={stories}
+              markers={markers}
+              onChange={setStories}
+              scrubT={scrubT}
+              activeMarker={activeMarker}
+              maxDays={maxDays}
+              signedIn={signedIn}
+              composeOpen={composeOpen}
+              setComposeOpen={setComposeOpen}
+              composeT={composeT}
+              setComposeT={setComposeT}
+              composeMarker={composeMarker}
+              setComposeMarker={setComposeMarker}
+            />
+          </div>
         </div>
-        <div className="lg:h-[560px]">
-          <StoriesPanel
-            topicId={topic.id}
-            topicSlug={topic.slug}
-            stories={stories}
-            onChange={setStories}
-            scrubT={scrubT}
-            maxDays={maxDays}
-            signedIn={signedIn}
-            composeOpen={composeOpen}
-            setComposeOpen={setComposeOpen}
-            composeT={composeT}
-            setComposeT={setComposeT}
-          />
-        </div>
+        <Seeds seeds={seeds} onJump={(t) => jump(t)} />
       </div>
-      <Seeds seeds={seeds} onJump={jump} />
     </div>
   );
 }

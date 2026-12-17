@@ -1,14 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { crowdCurve, sparkline } from "../aggregate";
+import { crowdCurve, mood, sparkline } from "../aggregate";
 import { teaser } from "../hooks";
+import { LADDERS } from "../ladders";
 import { STARTER_TOPICS } from "../starter";
-import type { Contribution, Profile, Report, Story, Topic, TopicWithStats } from "../types";
+import type { Contribution, Marker, MarkerSeed, MarkerWithStats, Profile, Report, Story, Topic, TopicWithStats } from "../types";
 import type { DB } from "./types";
 
 export interface Data {
   topics: Topic[];
+  markers: Marker[];
   contributions: Contribution[];
   stories: Omit<Story, "author" | "replies" | "liked_by_me">[];
   likes: { story_id: string; user_id: string }[];
@@ -21,32 +23,81 @@ export interface Store {
   save(): void;
 }
 
-/** Starter topics get stable ids, so two fresh server instances agree before the first write. */
-function starterId(slug: string) {
-  const h = createHash("sha1").update(`topic:${slug}`).digest("hex");
+/** Starter topics and their markers get stable ids, so two fresh server instances agree before the first write. */
+export function stableId(key: string) {
+  const h = createHash("sha1").update(key).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-export function emptyData(): Data {
+export function markersFromSeeds(topicId: string, slug: string, seeds: MarkerSeed[], seeded = true, proposedBy: string | null = null): Marker[] {
+  return seeds.map((m, i) => ({
+    id: seeded ? stableId(`marker:${slug}:${m.key}`) : randomUUID(),
+    topic_id: topicId,
+    key: m.key,
+    label: m.label,
+    detail: m.detail ?? null,
+    tier: m.tier,
+    kind: m.kind,
+    group: m.group ?? null,
+    counts: m.counts ?? true,
+    order: i,
+    seeded,
+    proposed_by: proposedBy,
+    created_at: new Date().toISOString(),
+  }));
+}
+
+function starterTopic(t: (typeof STARTER_TOPICS)[number]): Topic {
   return {
-    topics: STARTER_TOPICS.map((t) => ({
-      id: starterId(t.slug),
-      slug: t.slug,
-      name: t.name,
-      description: t.description,
-      category: t.category,
-      aliases: t.aliases,
-      people_noun: t.people_noun,
-      hidden: false,
-      report_count: 0,
-      created_at: new Date().toISOString(),
-    })),
-    contributions: [],
-    stories: [],
-    likes: [],
-    profiles: [],
-    reports: [],
+    id: stableId(`topic:${t.slug}`),
+    slug: t.slug,
+    name: t.name,
+    description: t.description,
+    category: t.category,
+    aliases: t.aliases,
+    people_noun: t.people_noun,
+    hidden: false,
+    report_count: 0,
+    created_at: new Date().toISOString(),
   };
+}
+
+export function emptyData(): Data {
+  const d: Data = { topics: [], markers: [], contributions: [], stories: [], likes: [], profiles: [], reports: [] };
+  migrate(d);
+  return d;
+}
+
+/** Older documents (and fresh ones) get the starter topics, their ladders, and the newer fields. */
+export function migrate(d: Data): boolean {
+  let changed = false;
+  d.markers ??= [];
+  for (const st of STARTER_TOPICS) {
+    let t = d.topics.find((x) => x.slug === st.slug);
+    if (!t) {
+      t = starterTopic(st);
+      d.topics.push(t);
+      changed = true;
+    }
+    if (!d.markers.some((m) => m.topic_id === t!.id)) {
+      d.markers.push(...markersFromSeeds(t.id, st.slug, LADDERS[st.slug] ?? []));
+      changed = true;
+    }
+  }
+  for (const c of d.contributions) {
+    if (!c.placements) {
+      c.placements = [];
+      c.intensity ??= null;
+      changed = true;
+    }
+  }
+  for (const s of d.stories) {
+    if (s.marker_id === undefined) {
+      s.marker_id = null;
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 const FILE = path.join(process.cwd(), "data", "local.json");
@@ -66,6 +117,7 @@ export const fileStore: Store = (() => {
       if (data && mtime === loadedMtime) return data;
       data = JSON.parse(fs.readFileSync(FILE, "utf8")) as Data;
       loadedMtime = mtime;
+      if (migrate(data)) save();
     } else {
       data = emptyData();
       save();
@@ -90,11 +142,25 @@ function hydrateStory(d: Data, s: Data["stories"][number], viewerId?: string | n
 
 function withStats(d: Data, t: Topic): TopicWithStats {
   const cs = d.contributions.filter((c) => c.topic_id === t.id && !c.hidden);
-  return { ...t, count: cs.length, sparkline: sparkline(cs), hook: teaser(crowdCurve(cs), t.people_noun ?? "people", t.slug) };
+  const markers = d.markers.filter((m) => m.topic_id === t.id);
+  const crowd = crowdCurve(cs, undefined, markers.map((m) => m.id));
+  return { ...t, count: cs.length, sparkline: sparkline(cs), hook: teaser(crowd, markers, t.people_noun ?? "people", t.slug), mood: mood(cs), markers: markers.length };
+}
+
+/** A proposed marker is adopted once three people have placed it. */
+export const ADOPT_AT = 3;
+
+function markerStats(d: Data, m: Marker): MarkerWithStats {
+  const placed = d.contributions.filter((c) => !c.hidden && c.placements.some((p) => p.marker_id === m.id)).length;
+  return { ...m, placed, adopted: m.seeded || placed >= ADOPT_AT };
 }
 
 export function makeLocalDB(store: Store): DB {
-  const load = store.load;
+  const load = () => {
+    const d = store.load();
+    if (migrate(d)) store.save();
+    return d;
+  };
   const save = store.save;
   return {
   async listTopics() {
@@ -120,7 +186,7 @@ export function makeLocalDB(store: Store): DB {
   async getTopicById(id) {
     return load().topics.find((t) => t.id === id) ?? null;
   },
-  async createTopic({ name, slug }) {
+  async createTopic({ name, slug, markers }) {
     const d = load();
     const t: Topic = {
       id: randomUUID(),
@@ -135,8 +201,25 @@ export function makeLocalDB(store: Store): DB {
       created_at: now(),
     };
     d.topics.push(t);
+    if (markers?.length) d.markers.push(...markersFromSeeds(t.id, slug, markers, true));
     save();
     return t;
+  },
+
+  async getMarkers(topicId) {
+    const d = load();
+    return d.markers
+      .filter((m) => m.topic_id === topicId)
+      .map((m) => markerStats(d, m))
+      .sort((a, b) => a.tier - b.tier || a.order - b.order);
+  },
+  async proposeMarker(m) {
+    const d = load();
+    const order = d.markers.filter((x) => x.topic_id === m.topic_id).length;
+    const row: Marker = { id: randomUUID(), topic_id: m.topic_id, key: `p-${order}`, label: m.label, detail: m.detail, tier: m.tier, kind: m.kind, group: null, counts: true, order, seeded: false, proposed_by: m.proposed_by, created_at: now() };
+    d.markers.push(row);
+    save();
+    return row;
   },
 
   async getContributions(topicId) {
@@ -283,6 +366,7 @@ export function makeLocalDB(store: Store): DB {
     const d = load();
     if (type === "topic") {
       d.topics = d.topics.filter((t) => t.id !== id);
+      d.markers = d.markers.filter((m) => m.topic_id !== id);
       d.contributions = d.contributions.filter((c) => c.topic_id !== id);
       d.stories = d.stories.filter((s) => s.topic_id !== id);
     } else {
@@ -297,6 +381,7 @@ export function makeLocalDB(store: Store): DB {
     if (!from || !into || from.id === into.id) return;
     for (const c of d.contributions) if (c.topic_id === fromId) c.topic_id = intoId;
     for (const s of d.stories) if (s.topic_id === fromId) s.topic_id = intoId;
+    for (const m of d.markers) if (m.topic_id === fromId) m.topic_id = intoId;
     into.aliases = Array.from(new Set([...into.aliases, from.slug, from.name, ...from.aliases]));
     d.topics = d.topics.filter((t) => t.id !== fromId);
     save();

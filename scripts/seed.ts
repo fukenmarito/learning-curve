@@ -7,7 +7,8 @@ import { scriptDB } from "./db";
 import { STARTER_TOPICS } from "../src/lib/starter";
 import { MONTH, YEAR, WEEK } from "../src/lib/time";
 import { PEOPLE, STORIES, REPLIES } from "./seed-content";
-import type { AgeBand, Gender, NewContribution, Status } from "../src/lib/types";
+import { skillFromPlacements } from "../src/lib/aggregate";
+import type { AgeBand, Gender, Intensity, MarkerWithStats, NewContribution, Placement, Status } from "../src/lib/types";
 
 const N = Number(process.argv[2] ?? 30);
 
@@ -28,27 +29,52 @@ function sampleTimes(duration: number, n = 32): number[] {
   return out;
 }
 
-/** Each topic has its own character: where the wall is, how deep the dip, how fast the click. */
-const SHAPES: Record<string, { wall: number; dip: number; speed: number; honeymoon: number; late: number }> = {
-  surfing: { wall: 0.38, dip: 32, speed: 0.85, honeymoon: 55, late: 0.05 },
-  snowboarding: { wall: 0.22, dip: 28, speed: 1.3, honeymoon: 40, late: 0.02 },
-  skateboarding: { wall: 0.45, dip: 24, speed: 0.75, honeymoon: 60, late: 0.08 },
-  cooking: { wall: 0.3, dip: 14, speed: 1.0, honeymoon: 35, late: 0.1 },
-  "moving-to-a-new-country": { wall: 0.35, dip: 40, speed: 0.9, honeymoon: 75, late: 0.0 },
-  sex: { wall: 0.4, dip: 22, speed: 0.8, honeymoon: 50, late: 0.06 },
+/** Each topic has its own character: where the wall is, how deep the dip, how fast people move, how big the honeymoon. */
+const SHAPES: Record<string, { wall: number; dip: number; speed: number; honeymoon: number }> = {
+  surfing: { wall: 0.38, dip: 32, speed: 0.85, honeymoon: 55 },
+  snowboarding: { wall: 0.22, dip: 28, speed: 1.3, honeymoon: 40 },
+  skateboarding: { wall: 0.45, dip: 24, speed: 0.75, honeymoon: 60 },
+  running: { wall: 0.3, dip: 26, speed: 1.0, honeymoon: 45 },
+  cooking: { wall: 0.3, dip: 14, speed: 1.0, honeymoon: 35 },
+  "moving-to-a-new-country": { wall: 0.35, dip: 40, speed: 0.9, honeymoon: 75 },
+  sex: { wall: 0.4, dip: 22, speed: 0.8, honeymoon: 50 },
 };
 
-function skillCurve(times: number[], duration: number, speed: number, wall: number, late: number): number[] {
-  const k = Math.log1p(duration / 30);
-  const w = wall + rnd(-0.08, 0.08);
-  const ceiling = rnd(72, 96);
-  return times.map((t) => {
-    const x = Math.log1p(t / 30) / k;
-    const base = ceiling / (1 + Math.exp(-(x - 0.45) * 9 * speed));
-    const plateau = x > w && x < w + 0.18 ? -8 * Math.sin(((x - w) / 0.18) * Math.PI) : 0;
-    const lateJump = x > 0.8 ? late * 100 * (x - 0.8) / 0.2 : 0;
-    return Math.max(0, Math.min(100, base + plateau + lateJump + rnd(-2.5, 2.5)));
-  });
+/** Roughly when people reach each tier, in days: the sandbox's idea of "most surfers get barreled around year 3". */
+const TIER_TIME = [5 * WEEK, 6 * MONTH, 1.6 * YEAR, 3.5 * YEAR, 7 * YEAR];
+/** How many people who are far enough in have each tier at all. Elite is rare by definition. */
+const TIER_REACH = [0.97, 0.88, 0.7, 0.42, 0.14];
+
+function lognormal(sigma: number) {
+  let u = 0,
+    v = 0;
+  while (u === 0) u = rand();
+  while (v === 0) v = rand();
+  return Math.exp(sigma * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v));
+}
+
+/**
+ * One person's markers: each one has a typical moment for its tier, scaled by how fast this person moves,
+ * with a lognormal wobble; it's placed only if that moment falls inside how long they've been at it, and
+ * only with the tier's reach odds. Within a threshold group (sub-4, sub-3:30, sub-3) later rungs come later.
+ */
+function placementsFor(markers: MarkerWithStats[], duration: number, speed: number): Placement[] {
+  const out: Placement[] = [];
+  const groupLast = new Map<string, number>();
+  for (const m of markers) {
+    if (!m.adopted) continue;
+    const reach = TIER_REACH[m.tier] * (m.kind === "standing" ? 0.45 : m.counts ? 1 : 0.8);
+    if (rand() > reach) continue;
+    let t = (TIER_TIME[m.tier] / speed) * lognormal(0.55) * (0.7 + 0.6 * ((m.order % 5) / 4));
+    if (m.group) {
+      const prev = groupLast.get(m.group);
+      if (prev != null) t = Math.max(t, prev * rnd(1.25, 1.9));
+      groupLast.set(m.group, t);
+    }
+    if (t > duration) continue;
+    out.push({ marker_id: m.id, t_days: Math.round(Math.max(1, t)) });
+  }
+  return out;
 }
 
 function feelingCurve(times: number[], skill: number[], honeymoon: number, dip: number, wall: number, status: Status): number[] {
@@ -66,7 +92,7 @@ function feelingCurve(times: number[], skill: number[], honeymoon: number, dip: 
 async function main() {
   const { db, mode } = await scriptDB();
   if (process.env.VERCEL_ENV === "production") throw new Error("Refusing to seed production.");
-  console.log(`Seeding a sandbox exhibition: ${N} curves per topic, ${PEOPLE.length} people, stories and replies (${mode} mode)…`);
+  console.log(`Seeding a sandbox exhibition: ${N} people per ladder, ${PEOPLE.length} people, stories and replies (${mode} mode)…`);
 
   // people
   const userIds: string[] = [];
@@ -83,7 +109,8 @@ async function main() {
     const topic = await db.getTopic(st.slug);
     if (!topic) continue;
     const shape = SHAPES[st.slug] ?? SHAPES.cooking;
-    const curveOwners: { userId: string | null; duration: number; age: AgeBand }[] = [];
+    const markers = await db.getMarkers(topic.id);
+    const byTier = (tier: number) => markers.filter((m) => m.tier === tier && m.counts && m.adopted);
 
     for (let i = 0; i < N; i++) {
       const duration = Math.round(pick([2 * MONTH, 4 * MONTH, 6 * MONTH, YEAR, YEAR, 2 * YEAR, 3 * YEAR, 5 * YEAR, 8 * YEAR, 15 * YEAR]));
@@ -91,7 +118,8 @@ async function main() {
       const speed = (age === "under18" ? 1.3 : age === "50+" ? 0.7 : age === "35-49" ? 0.9 : 1) * shape.speed * rnd(0.8, 1.2);
       const status = pick<Status>(["ongoing", "ongoing", "ongoing", "plateaued", "stopped"]);
       const times = sampleTimes(duration);
-      const skill = skillCurve(times, duration, speed, shape.wall, shape.late);
+      const placements = placementsFor(markers, duration, speed);
+      const skill = skillFromPlacements(placements, markers, times, duration);
       const feeling = feelingCurve(times, skill, shape.honeymoon, shape.dip * rnd(0.6, 1.4), shape.wall, status);
       // some curves belong to the seeded people, so profiles and "they also drew" have something to show
       const owner = i < userIds.length && rand() < 0.75 ? userIds[(i + STARTER_TOPICS.indexOf(st) * 3) % userIds.length] : null;
@@ -101,8 +129,10 @@ async function main() {
         anon_key: owner ? null : `seed-${st.slug}-${i}`,
         duration_days: duration,
         times,
-        skill: skill.map((v) => Math.round(v)),
+        skill,
         feeling: feeling.map((v) => Math.round(v)),
+        placements,
+        intensity: pick<Intensity | null>(["daily", "most-days", "most-days", "weekly", "weekly", "weekly", "monthly", "rarely", null]),
         age_band: age,
         gender: pick<Gender>(["woman", "man", "man", "woman", "nonbinary", "na"]),
         prior_experience: rand() < 0.4,
@@ -114,7 +144,6 @@ async function main() {
         is_seed: true,
       };
       await db.insertContribution(c);
-      curveOwners.push({ userId: owner, duration, age });
       curves++;
     }
 
@@ -124,8 +153,11 @@ async function main() {
     for (const [j, s] of topicStories.entries()) {
       const author = userIds[(j * 7 + STARTER_TOPICS.indexOf(st)) % userIds.length];
       const person = PEOPLE[userIds.indexOf(author)];
-      const t = Math.round(s.at === "wall" ? rnd(2 * MONTH, 5 * MONTH) : s.at === "low" ? rnd(5 * WEEK, 3 * MONTH) : s.at === "start" ? rnd(1, 10) : s.at === "click" ? rnd(6 * MONTH, 1.3 * YEAR) : rnd(2 * YEAR, 6 * YEAR));
-      const row = await db.insertStory({ topic_id: topic.id, user_id: author, parent_id: null, t_days: t, text: s.text, author_line: `${person.startedLine} · ${durationWord(t)} in` });
+      // "start" stories sit on a first-steps marker, "wall" on getting-there, "click" on solid, "late" on advanced
+      const tier = s.at === "start" ? 0 : s.at === "wall" ? 1 : s.at === "click" ? 2 : s.at === "late" ? 3 : null;
+      const marker = tier == null ? null : pick(byTier(tier).length ? byTier(tier) : markers.filter((m) => m.counts));
+      const t = Math.round(marker ? TIER_TIME[marker.tier] * lognormal(0.35) : s.at === "low" ? rnd(5 * WEEK, 3 * MONTH) : rnd(2 * MONTH, 5 * MONTH));
+      const row = await db.insertStory({ topic_id: topic.id, user_id: author, parent_id: null, t_days: t, marker_id: marker?.id ?? null, text: s.text, author_line: `${person.startedLine} · ${durationWord(t)} in` });
       rootIds.push(row.id);
       stories++;
       const nLikes = Math.floor(rand() * rand() * 14);
@@ -142,12 +174,12 @@ async function main() {
       if (rand() < 0.45) {
         const rep = pick(REPLIES);
         const author = userIds[(j * 5 + 3) % userIds.length];
-        await db.insertStory({ topic_id: topic.id, user_id: author, parent_id: rootId, t_days: 0, text: rep, author_line: null });
+        await db.insertStory({ topic_id: topic.id, user_id: author, parent_id: rootId, t_days: 0, marker_id: null, text: rep, author_line: null });
         stories++;
       }
     }
   }
-  console.log(`Done: ${curves} curves, ${PEOPLE.length} people, ${stories} stories and replies, ${likes} likes. All labelled "sample data". Remove with: npm run seed:purge`);
+  console.log(`Done: ${curves} people placed, ${PEOPLE.length} people, ${stories} stories and replies, ${likes} likes. All labelled "sample data". Remove with: npm run seed:purge`);
 }
 
 function durationWord(days: number) {

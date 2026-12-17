@@ -23,10 +23,12 @@ interface Props {
   color: string;
   startValue: number;
   reference?: { values: (number | null)[]; color: string } | null;
+  /** Your own markers, as landmarks on the timeline: the dip lands on a real day. */
+  marks?: { t: number; label: string }[];
   height?: number;
 }
 
-export default function DrawCanvas({ maxDays, values, onChange, yWords, color, startValue, reference = null, height = 440 }: Props) {
+export default function DrawCanvas({ maxDays, values, onChange, yWords, color, startValue, reference = null, marks = [], height = 440 }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const w = Math.max(320, width);
   const h = height;
@@ -122,6 +124,18 @@ export default function DrawCanvas({ maxDays, values, onChange, yWords, color, s
           </g>
         ))}
 
+        {marks.map((m, i) => {
+          const xx = x(Math.min(m.t, maxDays));
+          const up = i % 2 === 0;
+          return (
+            <g key={i}>
+              <line x1={xx} x2={xx} y1={MARGIN.top} y2={h - MARGIN.bottom} stroke="currentColor" strokeOpacity="0.14" strokeDasharray="2 4" />
+              <text x={xx} y={up ? MARGIN.top - 6 : MARGIN.top + 10} textAnchor="middle" fill="currentColor" fillOpacity="0.55" style={{ fontSize: 10, letterSpacing: "0.06em", textTransform: "uppercase", fontFamily: "var(--font-label)" }}>
+                {m.label.length > 22 ? m.label.slice(0, 20) + "…" : m.label}
+              </text>
+            </g>
+          );
+        })}
         {reference && <path d={toPath(smooth(reference.values))} fill="none" stroke={reference.color} strokeOpacity="0.25" strokeWidth="2" strokeDasharray="4 4" />}
 
         <path d={toPath(smoothed)} fill="none" stroke={color} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />

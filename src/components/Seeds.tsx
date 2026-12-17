@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import { Arrow, Compass, Eye, People, Spark, Pencil, Frame } from "./Icons";
+import { Arrow, Compass, Eye, People, Spark, Pencil, Frame, Ladder } from "./Icons";
 import type { Seed } from "@/lib/hooks";
 
-const ICON: Record<Seed["kind"], typeof Spark> = { wall: Frame, low: Eye, fun: Spark, people: People, story: People, compare: Compass, related: Compass, draw: Pencil };
+const ICON: Record<Seed["kind"], typeof Spark> = { wall: Frame, low: Eye, fun: Spark, people: People, story: People, compare: Compass, related: Compass, draw: Pencil, marker: Ladder };
 
 /** Little doors into the rest of the room: where to look next. */
 export default function Seeds({ seeds, onJump }: { seeds: Seed[]; onJump: (t: number) => void }) {

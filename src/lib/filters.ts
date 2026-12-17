@@ -1,7 +1,8 @@
-import type { AgeBand, Filters, Gender, LearnedHow } from "./types";
+import type { AgeBand, Filters, Gender, Intensity, LearnedHow } from "./types";
 
 const AGES: AgeBand[] = ["under18", "18-24", "25-34", "35-49", "50+"];
 const GENDERS: Gender[] = ["woman", "man", "nonbinary", "na"];
+const INTENS: Intensity[] = ["daily", "most-days", "weekly", "monthly", "rarely"];
 
 export function parseFilters(sp: URLSearchParams, prefix = ""): Filters {
   const f: Filters = {};
@@ -14,6 +15,8 @@ export function parseFilters(sp: URLSearchParams, prefix = ""): Filters {
   if (prior === "no") f.prior = false;
   const how = sp.get(prefix + "how");
   if (how === "lessons" || how === "self") f.how = how as LearnedHow;
+  const intensity = sp.getAll(prefix + "intensity").flatMap((s) => s.split(",")).filter((i): i is Intensity => INTENS.includes(i as Intensity));
+  if (intensity.length) f.intensity = intensity;
   return f;
 }
 
@@ -23,6 +26,7 @@ export function filtersToParams(f: Filters, prefix = ""): URLSearchParams {
   if (f.gender?.length) sp.set(prefix + "gender", f.gender.join(","));
   if (f.prior !== undefined) sp.set(prefix + "prior", f.prior ? "yes" : "no");
   if (f.how) sp.set(prefix + "how", f.how);
+  if (f.intensity?.length) sp.set(prefix + "intensity", f.intensity.join(","));
   return sp;
 }
 
@@ -48,6 +52,14 @@ const GENDER_LABEL: Record<Gender, string> = {
   na: "unspecified",
 };
 
+const INTENSITY_LABEL: Record<Intensity, string> = {
+  daily: "at it most days",
+  "most-days": "at it 3–4× a week",
+  weekly: "at it weekly",
+  monthly: "at it a few times a month",
+  rarely: "at it now and then",
+};
+
 /** "started at 18–24 · self-taught" */
 export function describeFilters(f: Filters | undefined): string {
   if (!f) return "everyone";
@@ -56,5 +68,6 @@ export function describeFilters(f: Filters | undefined): string {
   if (f.age?.length) parts.push("started " + f.age.map((a) => AGE_LABEL[a]).join(" or "));
   if (f.prior !== undefined) parts.push(f.prior ? "with related experience" : "no related experience");
   if (f.how) parts.push(f.how === "lessons" ? "with lessons" : "self-taught");
+  if (f.intensity?.length) parts.push(f.intensity.map((i) => INTENSITY_LABEL[i]).join(" or "));
   return parts.length ? parts.join(" · ") : "everyone";
 }

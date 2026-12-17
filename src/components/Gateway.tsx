@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import Galaxy3D, { REGIONS, STATIONS } from "./Galaxy3D";
+import Galaxy, { REGIONS, STATIONS } from "./Galaxy";
 import { Arrow } from "./Icons";
 
 /**
@@ -41,7 +41,7 @@ export default function Gateway() {
     <div style={{ height: "640vh" }}>
       <div className="fixed inset-0 overflow-hidden bg-bone">
         <div className="absolute inset-0">
-          <Galaxy3D progressRef={progressRef} mouseRef={mouseRef} />
+          <Galaxy variant="gate" progressRef={progressRef} mouseRef={mouseRef} />
         </div>
 
         {/* top bar */}

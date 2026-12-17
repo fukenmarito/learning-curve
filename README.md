@@ -1,6 +1,6 @@
 # The Learning Curve
 
-People draw what learning something actually felt like. Everyone's drawings blend into one shared curve per topic. Search "surfing", see the typical path from first day to years in, drag along the line to read real stories, then draw your own.
+Every room is a ladder of real markers: got barreled, sub-3 marathon, fed six people on time. People tap the ones they've hit and roughly when, draw how it felt over those days, and the room shows how long people really took to reach each marker, how many never did, and what they were going through at each one. Skill is computed from markers, never drawn, so nobody can flatter a line. The front door and the exhibition are the same galaxy of paint: the exhibition is seen from outside, every room a knot you fly into; inside, the dust is tinted by what people felt.
 
 Built with Next.js (App Router, TypeScript), Tailwind, D3, Framer Motion and Supabase. Deploys to Vercel.
 
@@ -44,6 +44,8 @@ Names only; values go in `.env.local` locally and in Vercel's project settings i
 
 ## Supabase setup
 
+After applying the migrations, `npm run ladders:sync` writes the starter ladders into the `markers` table (Blob and local mode do this on first load).
+
 1. Create a project at supabase.com. Copy the project URL, anon key and service role key from Project Settings → API into the three variables above.
 2. Open the SQL editor and run `supabase/migrations/0001_init.sql`. It creates the tables, triggers (like counts, report auto-hide at 3), Row Level Security policies and the six starter topics.
 3. **Auth → URL configuration.** Set Site URL to your site URL and add these redirect URLs:
@@ -71,7 +73,9 @@ Notes on production: rate limiting is in-memory per server instance (good enough
 
 - `src/lib/aggregate.ts` turns contributions into the crowd curve: every curve is resampled onto a fixed log-spaced day grid, and each grid point gets the median (the typical path) and the 25th–75th percentile band (where most people are), only where at least 5 people have data.
 - `src/lib/time.ts` holds the stretched time scale (d3 symlog) and the plain-words time formatting.
-- `src/components/DrawCanvas.tsx` is the "You Draw It" mechanic: pointer X sets how far the line reaches, Y sets the level, sampled onto ~32 columns, lightly smoothed, drawn as a monotone cubic spline.
+- `src/lib/ladders.ts` holds the starter ladders (markers per topic, in five tiers: first steps, getting there, solid, advanced, elite; `counts: false` marks flavour that doesn't move your tier). `src/lib/aggregate.ts` turns placements into a skill line (`skillFromPlacements`) and into per-marker time spreads (`ladderStats`). New rooms write their own ladder on `/new`; anyone can propose a marker, adopted at 3 placements (`ADOPT_AT`).
+- `src/components/Galaxy.tsx` is the one three.js point cloud, used three ways: `gate` (scroll flies you through), `orbit` (exhibition, rooms as clusters with projected labels and a fly-in), `dust` (a room's backdrop, tinted by feeling through `tintRef`).
+- `src/components/PlaceFlow.tsx` is the contribute flow: how long, how often, the ladder, then feeling drawn on `DrawCanvas.tsx` over your own markers. `LadderChart.tsx` is the spread per marker; `Journey.tsx` is "walk the path".
 - `src/components/CurveChart.tsx` renders crowd layers, bands, individuals, scrubbing and story markers.
 - `src/lib/db/` is the data layer: `local.ts` (JSON file), `blob.ts` (same logic, stored in Vercel Blob) and `supabase.ts` share one interface, picked at startup by `index.ts`.
 - `src/components/Galaxy3D.tsx` is the front door: a three.js point cloud of paint dots in three spiral arms; each feeling is a region of space, and scrolling moves the camera along a path through them.
@@ -85,10 +89,10 @@ The site lives at `learning.mariocardona.com` (mariocardona.com is managed by Ve
 
 ## What to build next
 
-1. Edit a curve after submitting (owners can currently delete and redraw).
+1. Edit a placement after submitting (owners can currently delete and redo).
 2. A proper moderation queue with reasons and moderator roles beyond `ADMIN_EMAILS`.
 3. Email verification or a magic-link nudge for anonymous contributions, so emails collected through the funnel are real.
-4. Mobile polish for the drawing canvas (bigger touch targets, landscape hint).
+4. Mobile polish for the feeling canvas (bigger touch targets, landscape hint).
 5. Topic aliases editable from the admin page, plus a "did you mean" on topic creation.
 6. Self-host the fonts used in share images (currently fetched from Google Fonts at render time).
 7. Server-side rate limiting backed by a store that survives across instances.

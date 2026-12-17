@@ -1,12 +1,22 @@
-import type { Contribution, NewContribution, Profile, Story, Topic, TopicWithStats } from "../types";
+import type { Contribution, Marker, MarkerSeed, MarkerWithStats, NewContribution, Profile, Story, Topic, TopicWithStats } from "../types";
 
 export interface NewStory {
   topic_id: string;
   user_id: string;
   parent_id: string | null;
   t_days: number;
+  marker_id: string | null;
   text: string;
   author_line: string | null;
+}
+
+export interface NewMarker {
+  topic_id: string;
+  label: string;
+  detail: string | null;
+  tier: number;
+  kind: Marker["kind"];
+  proposed_by: string;
 }
 
 export interface DB {
@@ -14,7 +24,10 @@ export interface DB {
   searchTopics(q: string): Promise<TopicWithStats[]>;
   getTopic(slug: string): Promise<Topic | null>;
   getTopicById(id: string): Promise<Topic | null>;
-  createTopic(input: { name: string; slug: string; created_by_key: string }): Promise<Topic>;
+  createTopic(input: { name: string; slug: string; created_by_key: string; markers?: MarkerSeed[] }): Promise<Topic>;
+
+  getMarkers(topicId: string): Promise<MarkerWithStats[]>;
+  proposeMarker(m: NewMarker): Promise<Marker>;
 
   getContributions(topicId: string): Promise<Contribution[]>;
   getContribution(id: string): Promise<Contribution | null>;

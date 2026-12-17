@@ -49,14 +49,14 @@ export default function SubmitFunnel({ signedIn, busy, error, onSubmit }: Props)
   return (
     <div>
       <div className="label text-ink-60 mb-3">Last thing</div>
-      <h2 className="heading text-[clamp(28px,4vw,48px)] mb-3">Want your curve to count?</h2>
+      <h2 className="heading text-[clamp(28px,4vw,48px)] mb-3">Want your place to count?</h2>
       <p className="text-ink-60 mb-8 max-w-[46ch]">Drop your email or follow us on Instagram. Honour system. Your email is never shown to anyone.</p>
 
       <div className="grid md:grid-cols-2 gap-8">
         <div className="hair-t pt-5">
           <div className="label text-ink-60 mb-4">{signedIn ? "You're signed in" : "Email"}</div>
           {signedIn ? (
-            <button className="btn" disabled={busy} onClick={() => onSubmit("account", null)}>Add my curve →</button>
+            <button className="btn" disabled={busy} onClick={() => onSubmit("account", null)}>Put me on the ladder →</button>
           ) : (
             <form
               onSubmit={(e) => {
@@ -65,7 +65,7 @@ export default function SubmitFunnel({ signedIn, busy, error, onSubmit }: Props)
               }}
             >
               <input className="input" type="email" required placeholder="you@somewhere.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-              <button className="btn mt-5" disabled={busy || !email.trim()}>Add my curve →</button>
+              <button className="btn mt-5" disabled={busy || !email.trim()}>Put me on the ladder →</button>
             </form>
           )}
         </div>
@@ -95,8 +95,8 @@ export default function SubmitFunnel({ signedIn, busy, error, onSubmit }: Props)
               {pop === "yes" && (
                 <>
                   <h3 className="heading text-[28px] mb-3">We don&apos;t believe you.</h3>
-                  <p className="text-ink-60 mb-8">But go on, your curve counts anyway. Have fun.</p>
-                  <button className="btn" disabled={busy} onClick={() => onSubmit("instagram-yes", null)}>Add my curve →</button>
+                  <p className="text-ink-60 mb-8">But go on, your place counts anyway. Have fun.</p>
+                  <button className="btn" disabled={busy} onClick={() => onSubmit("instagram-yes", null)}>Put me on the ladder →</button>
                 </>
               )}
               {pop === "no" && (

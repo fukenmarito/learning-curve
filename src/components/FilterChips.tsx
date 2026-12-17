@@ -1,5 +1,5 @@
 "use client";
-import { AGE_BANDS, GENDERS, type AgeBand, type Filters, type Gender } from "@/lib/types";
+import { AGE_BANDS, GENDERS, INTENSITIES, type AgeBand, type Filters, type Gender, type Intensity } from "@/lib/types";
 
 function toggle<T>(arr: T[] | undefined, v: T): T[] | undefined {
   const next = arr?.includes(v) ? arr.filter((x) => x !== v) : [...(arr ?? []), v];
@@ -22,6 +22,14 @@ export default function FilterChips({ value, onChange }: { value: Filters; onCha
         label: g.label,
         active: !!value.gender?.includes(g.value),
         onClick: () => onChange({ ...value, gender: toggle<Gender>(value.gender, g.value) }),
+      })),
+    },
+    {
+      label: "How often they were at it",
+      chips: INTENSITIES.map((i) => ({
+        label: i.label,
+        active: !!value.intensity?.includes(i.value),
+        onClick: () => onChange({ ...value, intensity: toggle<Intensity>(value.intensity, i.value) }),
       })),
     },
     {

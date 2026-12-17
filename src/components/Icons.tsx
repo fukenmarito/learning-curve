@@ -36,6 +36,22 @@ export const People = ({ className = "", size = 20 }: P) => (
   <svg {...base(size)} className={className}><circle cx="9" cy="8" r="3" /><circle cx="17" cy="9" r="2.3" /><path d="M3 20c.5-4 3-6 6-6s5.5 2 6 6M15 20c.3-2.5 1.5-4 4-4 1.5 0 2.5.7 3 2" /></svg>
 );
 
+export const Ladder = ({ className = "", size = 20 }: P) => (
+  <svg {...base(size)} className={className}><path d="M7 3v18M17 3v18M7 7h10M7 12h10M7 17h10" /></svg>
+);
+export const Play = ({ className = "", size = 20 }: P) => (
+  <svg {...base(size)} className={className}><path d="M7 4.5v15l12-7.5-12-7.5Z" /></svg>
+);
+export const Pause = ({ className = "", size = 20 }: P) => (
+  <svg {...base(size)} className={className}><path d="M8 4.5v15M16 4.5v15" /></svg>
+);
+export const Walk = ({ className = "", size = 20 }: P) => (
+  <svg {...base(size)} className={className}><circle cx="13" cy="4.5" r="1.8" /><path d="M10 21l2.5-6.5L10 12l1-5 3 1.5 2 3 3 1M8 14l-2 7M13 12.5l3 3 1.5 5.5" /></svg>
+);
+export const Run = ({ className = "", size = 20 }: P) => (
+  <svg {...base(size)} className={className}><circle cx="15" cy="4.5" r="1.8" /><path d="M5 20l4-6-1-5 3-2 3 2 2 3 4 .5M9 9l-4 2M12 14l3 2 1 5" /></svg>
+);
+
 export function categoryIcon(category: string | null) {
   switch ((category ?? "").toLowerCase()) {
     case "sports":
